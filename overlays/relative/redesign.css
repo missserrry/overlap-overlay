@@ -162,3 +162,32 @@ html[data-design="redesign"] body{text-shadow:none}
 :where(html[data-design="redesign"]) .hud-projection{font-size:max(.70em,8px);line-height:1.15;color:var(--text-dim);text-align:right;padding:.15em .35em;white-space:nowrap;flex:none}
 :where(html[data-design="redesign"]) .a2-ledger-row.no-pos.no-time{grid-template-columns:minmax(0,1fr)}
 :where(html[data-design="redesign"]) .standings .a2-ledger-row.no-pos{grid-template-columns:minmax(0,1fr)}
+
+/* Readable secondary metadata: compact labelled, atomic values, not colour alone. */
+:where(html[data-design="redesign"]) .a2-driver-meta{gap:.44em}
+:where(html[data-design="redesign"]) .a2-driver-meta .meta-number{width:auto;min-width:max-content;overflow:visible;color:var(--text);font-weight:600;white-space:nowrap}
+:where(html[data-design="redesign"]) .a2-driver-meta .meta-atom{display:inline-flex;align-items:center;gap:.18em;white-space:nowrap;min-width:max-content;flex:none;line-height:1.04}
+:where(html[data-design="redesign"]) .a2-driver-meta .meta-key{font-size:.87em;line-height:1;font-weight:600;color:var(--text-dim);letter-spacing:0;white-space:nowrap}
+:where(html[data-design="redesign"]) .a2-driver-meta .meta-value{font-size:1em;line-height:1.04;font-weight:700;white-space:nowrap;min-width:max-content}
+:where(html[data-design="redesign"]) .a2-driver-meta .meta-license,:where(html[data-design="redesign"]) .a2-driver-meta .meta-ir{display:inline-flex;justify-content:flex-start;align-items:center;min-width:max-content;width:auto;gap:.50em;flex:none;white-space:nowrap;line-height:1.04}
+:where(html[data-design="redesign"]) .a2-driver-meta .meta-license .letter{background:color-mix(in srgb,var(--lic) 24%,transparent);border:1px solid color-mix(in srgb,var(--lic) 70%,transparent);border-radius:1px;color:var(--text);font-size:1em;width:auto;height:auto;min-width:max-content;line-height:1;padding:0 .19em;box-sizing:border-box}
+:where(html[data-design="redesign"]) .a2-driver-meta .meta-license .sr{color:var(--text);font-size:1em;line-height:1.04}
+:where(html[data-design="redesign"]) .a2-driver-meta .meta-license:not(:first-child),:where(html[data-design="redesign"]) .a2-driver-meta .meta-ir:not(:first-child){border-left:1px solid var(--border);padding-left:.36em}
+:where(html[data-design="redesign"]) .a2-driver-meta .meta-ir .meta-forecast{border-left:0;padding-left:0}
+:where(html[data-design="redesign"]) .a2-driver-meta .meta-ir .delta{min-width:max-content;gap:0;white-space:nowrap;line-height:1.04}
+:where(html[data-design="redesign"]) .a2-driver-meta .meta-ir .delta:not(.gain):not(.lose){color:var(--text-dim)}
+:where(html[data-design="redesign"]) .standings .sep.ledger-break{height:.35em;box-shadow:inset 0 1px 0 var(--border)}
+@media(max-width:360px){
+ :where(html[data-design="redesign"]) .a2-driver-meta{gap:.3em}
+ :where(html[data-design="redesign"]) .a2-driver-meta .meta-license,:where(html[data-design="redesign"]) .a2-driver-meta .meta-ir{gap:.35em}
+ :where(html[data-design="redesign"]) .a2-driver-meta .meta-license:not(:first-child),:where(html[data-design="redesign"]) .a2-driver-meta .meta-ir:not(:first-child){padding-left:.25em}
+}
+
+/* PIT/OUT keeps the de-emphasised monochrome signal without darkening the new text labels into unreadable grey. */
+:where(html[data-design="redesign"]) .row.pit .a2-driver-meta .meta-ir,:where(html[data-design="redesign"]) .row.pit .a2-driver-meta .meta-license,:where(html[data-design="redesign"]) .standings .row.out .a2-driver-meta .meta-ir{filter:grayscale(1)}
+ 
+/* iRating and forecast direction form one contiguous group (owner feedback). */
+:where(html[data-design="redesign"]) .a2-driver-meta .meta-ir{gap:.28em}
+:where(html[data-design="redesign"]) .a2-driver-meta .meta-ir .delta{gap:.06em}
+:where(html[data-design="redesign"]) .a2-driver-meta .meta-direction{display:inline-block;font-size:1.04em;line-height:1;font-weight:700;flex:none}
+@media(max-width:360px){:where(html[data-design="redesign"]) .a2-driver-meta .meta-ir{gap:.25em}}

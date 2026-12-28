@@ -1,5 +1,5 @@
 import { getDesign, onDesignChange, connect, setupPage, createFitter, esc, fmtIrating, fmtClock, fmtDuration, onColumnsChange, onSizesChange, onDecimalsChange, onLicModeChange, getSplit, deliverSplit, onSplit, onStandingsChange } from '/common/overlay.js';
-import { ledgerRow, readableLevel, projectionNotice, inlineNativeStatus, sideLaneWidths } from '/common/hud-presentation.js';
+import { ledgerRow, readableLevel, projectionNotice, inlineNativeStatus, sideLaneWidths, metadataFits, metadataShape } from '/common/hud-presentation.js';
 import { DEFS, buildLevels, cellHtml, currentColumns, headOf, secView, resetSecView, onColumns, rowScale, setColumns, setSizes, setDecimals, setLicMode, sizeOf, sizesKey } from '/common/columns.js';
 import { fitBar, initHf, renderBar } from '/common/hf.js';
 import {tableReceiver} from '/common/table-freshness.js';
@@ -17,12 +17,12 @@ function rebuildLevels() {
 }
 rebuildLevels();
 
-let model = null;
+let model = null, metaShape='';
 let windowCfg = { min: 3, max: null };
 onStandingsChange((cfg) => { windowCfg = { min: 3, max: null, ...cfg }; if (model?.classes?.length) { fitter.invalidate(); fitter.fit(); } });
 const hf = initHf('standings', () => { if (model?.classes?.length) { fitter.invalidate(); fitter.fit(); } });
 const fitter = createFitter({
-  root: wrap, levels, render, chooseLevel: args => getDesign()==='redesign' ? readableLevel(args,{floor:args.levels[0].cols.length>7?.80:.62}) : 0, minRows: 8, // около 6 машин + заголовки классов
+  root: wrap, levels, render, chooseLevel: args => getDesign()==='redesign' ? readableLevel(args,{floor:args.levels[0].cols.length>7?.80:.62}) : 0, verify:()=>getDesign()!=='redesign'||metadataFits(wrap), minRows: 8, // около 6 машин + заголовки классов
   ready: () => !!model?.classes?.length,
   key: () => (model ? `${model.classes.map((c) => `${c.id}:${c.rows.length}:${c.isMine}`).join(',')}|${model.kind}|${sizesKey()}` : ''),
   after: () => { distribute(); fitBar($('hdr')); fitBar($('foot')); },
@@ -38,12 +38,14 @@ const receiver=tableReceiver(next=>{
   model=next;const stale=$('stale');if(stale)stale.hidden=!model?.stale;
   if(!model||model.stale)resetSecView();
   if(!model||!model.classes?.length){wrap.classList.add('hidden');$('left').innerHTML='';$('right').innerHTML='';renderBar($('hdr'),hf.ids('header'),null);renderBar($('foot'),hf.ids('footer'),null);return;}
-  wrap.classList.remove('hidden');if(changed)fitter.invalidate();fitter.fit();
+  wrap.classList.remove('hidden');const shape=getDesign()==='redesign'?metadataShape(model.classes.flatMap(c=>c.rows)):'';if(changed||shape!==metaShape)fitter.invalidate();metaShape=shape;fitter.fit();
 });
 onDesignChange(() => { distSig='';natural=null;fitter.invalidate(); if(model?.classes?.length) fitter.fit(); });
 connect('standings',receiver.push);setInterval(()=>receiver.expire(),100);
 
 let laneModel=null,laneKey='',laneWidths=null;
+const refitFont=()=>{if(getDesign()==='redesign'&&model?.classes?.length){laneModel=null;distSig='';natural=null;fitter.invalidate();fitter.fit();}};
+document.fonts?.addEventListener?.('loadingdone',refitFont);document.fonts?.addEventListener?.('loadingerror',refitFont);
 function render(level, budget) {
   const m = model;
   if (!m?.classes?.length) return;
@@ -52,7 +54,7 @@ function render(level, budget) {
   rowScale(level.cols);
   renderBar($('hdr'),hf.ids('header'),m.info);
   renderBar($('foot'),hf.ids('footer'),m.info);
-  const mainIds = level.cols.filter((id) => DEFS[id].zone === 'main' && id !== 'delta');
+  const mainIds = level.cols.filter((id) => DEFS[id].zone === 'main' && (id !== 'delta' || redesign&&!level.cols.includes('ir')));
   if (windowCfg.statusBadges !== false) {
     let at = mainIds.indexOf('lic');
     if (at < 0) at = mainIds.indexOf('ir');
@@ -63,7 +65,7 @@ function render(level, budget) {
   $('rightPanel').classList.toggle('hidden', !sideIds.length);
   $('spacer').classList.toggle('hidden', !sideIds.length);
   const sec = secView(m.secInfo);
-  const ctx = { overlay: 'standings', statusBadges: windowCfg.statusBadges !== false, showDelta: level.cols.includes('delta') && m.kind === 'race', sec };
+  const ctx = { overlay: 'standings', ledger:redesign, statusBadges: windowCfg.statusBadges !== false, showDelta: level.cols.includes('delta') && m.kind === 'race', sec };
   let sideCell=(id,r)=>cellHtml(id,r,ctx), measured=null;
   if(redesign){
     const sig=sideIds.join(',')+'|'+sizesKey()+'|'+sideIds.map(id=>headOf(id,sec)).join(',');
@@ -83,7 +85,14 @@ function render(level, budget) {
     }
     let i = 0;
     for (const r of c.rows) {
-      if (r.separator) { left += `<div class="sep" title="Пропущено позиций: ${r.hidden}"><span>… ${r.hidden}</span></div>`; right += '<div class="sep"></div>'; continue; }
+      if (r.separator) {
+        if(redesign){
+          const title='Пропущено позиций: '+r.hidden;
+          left += '<div class="sep ledger-break" role="separator" aria-label="'+esc(title)+'" title="'+esc(title)+'"></div>';
+          right += '<div class="sep ledger-break" aria-hidden="true"></div>';
+        }else{left += '<div class="sep" title="Пропущено позиций: '+r.hidden+'"><span>… '+r.hidden+'</span></div>';right += '<div class="sep"></div>';}
+        continue;
+      }
       const cls = ['row'];
       if (r.isFocused ?? r.isPlayer) cls.push('player');
       if (r.onPitRoad) cls.push('pit');

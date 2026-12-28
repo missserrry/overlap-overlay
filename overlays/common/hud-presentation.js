@@ -40,3 +40,21 @@ export function sideLaneWidths(ids,rows,{defs,head,cell}){
    return [id,w];
  }));
 }
+
+// Only measure presentation width, not telemetry; names may ellipsize by design.
+export function metadataFits(root){
+  for(const meta of root.querySelectorAll('.a2-driver-meta')){
+    const rail=meta.closest('.a2-ledger-id')?.getBoundingClientRect();if(!rail)continue;
+    for(const child of meta.children){
+      const box=child.getBoundingClientRect();
+      if(box.width>0&&box.right>rail.right+.65)return false;
+    }
+  }
+  return true;
+}
+// A change of digit/sign/atom availability invalidates the geometric cache,
+// while unchanged tabular digit widths don't force a refit on each race tick.
+export function metadataShape(rows){
+  const shape=v=>String(v??'').replace(/\d/g,'8');
+  return rows.map(r=>[shape(r.number),r.brand?.file?'brand':'',r.className||'',r.license?.name||'',Number.isFinite(r.license?.safetyRating)?'sr':'',shape(r.irating),shape(r.iratingDelta),shape(r.posChange),r.onPitRoad?'pit':'',Object.keys(r.status||{}).filter(k=>r.status[k]).sort().join(','),r.isOutLap?'out':''].join('|')).join(';');
+}

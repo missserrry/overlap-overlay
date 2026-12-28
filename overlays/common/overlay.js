@@ -531,9 +531,9 @@ function addResizeHandles(bridge) {
 //   key()    — «форма» данных, от которой зависит естественная ширина (например, мультикласс или нет)
 
 // Колонки не прячем: когда они не помещаются по ширине, масштаб уменьшается (в том числе в превью панели).
-export function createFitter({ root, levels, render, key = () => '', ready = () => true, after = null, maxScale = 3.5, minRows = 2, chooseLevel = null }) {
+export function createFitter({ root, levels, render, key = () => '', ready = () => true, after = null, maxScale = 3.5, minRows = 2, chooseLevel = null, verify = null }) {
   const cache = new Map();
-  let memo = null, epoch = 0;
+  let memo = null, epoch = 0, guardSig = '', guardLevel = 0;
   const rootStyle = document.documentElement.style;
 
   // Естественные размеры уровня при масштабе 1: ширина, высота «обвязки» и одной строки
@@ -556,12 +556,12 @@ export function createFitter({ root, levels, render, key = () => '', ready = () 
     return m;
   }
 
-  function fitInner() {
+  function fitInner(minLevel = 0) {
     const W = window.innerWidth, H = window.innerHeight;
     const fixed = fixedScale;
     // Колонки не убираем: если всё не помещается по ширине, уменьшаем масштаб (текст мельче, но видно всё)
     const chosen = chooseLevel?.({ W, H, fixed, levels, measure });
-    const idx = Number.isInteger(chosen) ? Math.max(0, Math.min(levels.length - 1, chosen)) : 0, m = measure(idx);
+    const idx = Math.max(minLevel, Number.isInteger(chosen) ? Math.max(0, Math.min(levels.length - 1, chosen)) : 0), m = measure(idx);
     const widthScale = Math.min(fixed ?? maxScale, W / Math.max(m.width, 1));
     // Пользовательский масштаб — верхняя граница. Ниже 0.6 сокращаем строки,
     // чтобы не превращать невысокое окно в нечитаемую миниатюру.
@@ -600,7 +600,19 @@ export function createFitter({ root, levels, render, key = () => '', ready = () 
   // after(result) — довести раскладку после подгонки (например, распределить лишнюю ширину между панелями)
   function fit() {
     if (!ready()) { memo = null; return null; }
-    const r = fitInner(); after?.(r); reportContent(); return r;
+    const currentGuard=()=>JSON.stringify([window.innerWidth,window.innerHeight,fixedScale,key(),epoch]);
+    const g=currentGuard();if(g!==guardSig){guardSig=g;guardLevel=0;}
+    let r=fitInner(guardLevel);after?.(r);
+    if(verify&&verify(r)===false){
+      // A font/data shape can change after the natural-size cache was made.
+      // First remeasure the same allowed level; then project optional columns
+      // atomically if the actual identity lane still cannot hold them.
+      cache.clear();memo=null;epoch++;
+      r=fitInner(guardLevel);after?.(r);
+      while(verify(r)===false&&r.level<levels.length-1){guardLevel=r.level+1;r=fitInner(guardLevel);after?.(r);}
+      guardSig=currentGuard();
+    }
+    reportContent();return r;
   }
 
   // Где в окне лежит содержимое: панель по этому прямоугольнику увеличивает превью (таблица не всегда занимает всё окно)
@@ -670,7 +682,22 @@ export const ARROW_UP = '<svg viewBox="0 0 10 10"><path d="M1 7 L5 2.5 L9 7" fil
 export const ARROW_DOWN = '<svg viewBox="0 0 10 10"><path d="M1 3 L5 7.5 L9 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 // showDelta: Relative показывает колонку дельты всегда (даже пустую), чтобы плашки были одной ширины
-export function iratingBadge(ir,delta,showDelta=delta!=null,estimated=true){
+export function iratingBadge(ir,delta,showDelta=delta!=null,estimated=true,labelled=false,projectionOnly=false){
+  if(labelled){
+    const base=fmtIrating(ir), known=Number.isFinite(delta)&&Number.isSafeInteger(ir)&&ir>0;
+    const baseTitle=Number.isSafeInteger(ir)&&ir>0?'Текущий iRating: '+ir:'Текущий iRating: нет данных';
+    const current=projectionOnly?'':'<span class="meta-atom meta-current" title="'+esc(baseTitle)+'" aria-label="'+esc(baseTitle)+'"><small class="meta-key">iR</small><span class="meta-value">'+esc(base)+'</span></span>';
+    let forecast='';
+    if(showDelta&&known){
+      const signed=(delta>0?'+':delta<0?'−':'')+Math.abs(delta);
+      const cls=known&&delta>0?' gain':known&&delta<0?' lose':'';
+      const title=known?'Прогноз изменения iRating: '+signed+' (не официальный результат)':'Прогноз изменения iRating: нет данных';
+      const arrow=delta>0?'↑':delta<0?'↓':'';
+      forecast='<span class="meta-atom meta-forecast" title="'+esc(title)+'" aria-label="'+esc(title)+'">'+(projectionOnly?'<small class="meta-key">iR</small>':'')+'<span class="delta meta-value'+cls+'">'+(arrow?'<span class="meta-direction" aria-hidden="true">'+arrow+'</span>':'')+(delta===0?'±0':Math.abs(delta))+'</span></span>';
+    }
+    if(projectionOnly&&!forecast)return '';
+    return '<span class="badge meta-ir'+(forecast?' with-delta':'')+'">'+current+forecast+'</span>';
+  }
   if(!showDelta)return `<span class="badge">${fmtIrating(ir)}</span>`;
   const known=Number.isFinite(delta)&&Number.isSafeInteger(ir)&&ir>0;
   const d=known?`${estimated?'≈':''}${delta>0?ARROW_UP:delta<0?ARROW_DOWN:''}${Math.abs(delta)}`:'';
@@ -678,10 +705,18 @@ export function iratingBadge(ir,delta,showDelta=delta!=null,estimated=true){
   return `<span class="badge with-delta">${fmtIrating(ir)}<span class="delta ${cls}"${known?' title="Projected iRating change if ranked (approximate, not official)"':''}>${d}</span></span>`;
 }
 
-export function licenseBadge(lic, mode = 'full') {
+export function licenseBadge(lic, mode = 'full', labelled = false) {
   if (!lic) return '';
   const m = mode === 'num' ? ' m-num' : mode === 'letter' ? ' m-letter' : '';
   const exact=Number.isFinite(lic.safetyRating)&&lic.safetyRating>=0&&lic.safetyRating<=4.99?'Official license '+(lic.nativeClass??lic.name)+', Safety Rating '+lic.safetyRating.toFixed(2):null;
   const accessible=exact?' role="img" title="'+esc(exact)+'" aria-label="'+esc(exact)+'"':'';
+  const style='--lic:var(--lic-'+(lic.name==='W'?'p':esc(String(lic.name).toLowerCase()))+', '+esc(lic.bgColor)+');--lic-dark:var(--lic-'+(lic.name==='W'?'p':esc(String(lic.name).toLowerCase()))+'-d, '+esc(lic.darkBgColor)+')';
+  if(labelled){
+    const valid=Number.isFinite(lic.safetyRating)&&lic.safetyRating>=0&&lic.safetyRating<=4.99;
+    const sr=valid?lic.safetyRating.toFixed(2):'—';
+    const letter=mode==='num'?'':'<span class="meta-atom meta-lic"><small class="meta-key">LIC</small><span class="letter meta-value">'+esc(lic.name)+'</span></span>';
+    const rank=mode==='letter'?'':'<span class="meta-atom meta-sr"><small class="meta-key">SR</small><span class="sr meta-value">'+esc(sr)+'</span></span>';
+    return '<span class="lic meta-license"'+accessible+' style="'+style+'">'+letter+rank+'</span>';
+  }
   return `<span class="lic${m}"${accessible} style="--lic:var(--lic-${lic.name === 'W' ? 'p' : esc(String(lic.name).toLowerCase())}, ${esc(lic.bgColor)});--lic-dark:var(--lic-${lic.name === 'W' ? 'p' : esc(String(lic.name).toLowerCase())}-d, ${esc(lic.darkBgColor)})"><span class="sr">${esc(lic.safetyRank)}</span><span class="letter">${esc(lic.name)}</span></span>`;
 }

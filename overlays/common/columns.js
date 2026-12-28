@@ -241,7 +241,7 @@ function cellRaw(id, r, ctx) {
     case 'pitLap': return side('pitLap', 'pl-v', r.pitLap != null ? `L${r.pitLap}` : '');
     case 'tire': return side('tire', 'tire-v', r.tire ? tireHtml(r.tire) : '');
     case 'cls': return `<span class="ctag" style="--cls:${esc(r.classColor)}" title="${esc(r.className)}">${esc((r.className || '').slice(0, 5))}</span>`;
-    case 'num': return `<span class="num">${esc(r.number)}</span>`;
+    case 'num': return ctx.ledger?(String(r.number??'').replace(/^#/, '').trim()?`<span class="num meta-number" title="Номер автомобиля">#${esc(String(r.number).replace(/^#/, ''))}</span>`:''):`<span class="num">${esc(r.number)}</span>`;
     case 'brand': return brandHtml(r.brand);
     case 'name': {
       return `<span class="stripe" style="--cls:${esc(r.classColor)}"></span><span class="name"><span class="name-text">${esc(r.name)}</span></span>`;
@@ -252,8 +252,9 @@ function cellRaw(id, r, ctx) {
       const out = r.isOutLap ? statusMark('out', 'OUT', esc(['Круг выезда', ...flags].join(' · '))) : null;
       return `<span class="status-slot">${out ?? statusBadges(r.status)}</span>`;
     }
-    case 'lic': return licenseBadge(r.license, licMode);
-    case 'ir': return iratingBadge(r.irating,r.iratingDelta,ctx.showDelta,r.iratingEstimated!==false);
+    case 'lic': return licenseBadge(r.license, licMode, ctx.ledger===true);
+    case 'ir': return iratingBadge(r.irating,r.iratingDelta,ctx.showDelta,r.iratingEstimated!==false,ctx.ledger===true);
+    case 'delta': return ctx.ledger&&ctx.showDelta?iratingBadge(r.irating,r.iratingDelta,true,r.iratingEstimated!==false,true,true):'';
     case 'gap': return ctx.overlay === 'relative' ? gapRelative(r, ctx) : side('gap', 'gap-v', gapStandings(r.gap, dec('gap')));
     case 'int': return side('int', 'int-v', gapStandings(r.int, dec('int')));
     case 'last': return side('last', 'last-v', fmtLap(r.lastLap, dec('last')));
