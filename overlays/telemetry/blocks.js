@@ -2,7 +2,7 @@
 // У каждого блока шапка: ручка (перетащить в другое место), название, свои кнопки и ✕ (убрать).
 import { TrackScene } from './scene.js';
 import { Charts, CHANNELS, DEFAULT_CHANNELS } from './charts.js';
-import { timeAtDist, fmtLap } from './laps.js';
+import { coversDist, fmtLap } from './laps.js';
 
 const icon = (name, cls = '') => `<i class="ico ${cls}" style="--i:url(/vendor/icons/${name}.svg)"></i>`;
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -76,7 +76,7 @@ export class ViewBlock extends Block {
       <button class="ibtn" data-a="zoomOut" title="Отдалить">${icon('minus', 'sm')}</button>
       <button class="ibtn" data-a="zoomIn" title="Приблизить">${icon('plus', 'sm')}</button>
       <button class="ibtn" data-a="fit" title="Вся трасса (F)">${icon('maximize-2', 'sm')}</button>`);
-    this.body.innerHTML = `<canvas class="scene"></canvas><canvas class="minimap" width="360" height="260"></canvas>
+    this.body.innerHTML = `<canvas class="scene"></canvas><div class="geo-note" hidden>Нет GPS-координат. Графики и приборы доступны.</div><canvas class="minimap" width="360" height="260"></canvas>
       <div class="hud"><div class="inputs"></div><div class="delta"></div></div>`;
     this.scene = new TrackScene(this.body.querySelector('.scene'));
     // прежний режим «за машиной» — теперь вид сверху со слежением
@@ -86,6 +86,7 @@ export class ViewBlock extends Block {
     this.scene.onFollowChange = (on) => { this.spec.follow = on; this.paint(); this.ctx.save(); };
     this.scene.onTilt = (t) => { this.spec.tilt = Math.round(t * 1000) / 1000; this.ctx.save(); };
     this.mini = this.body.querySelector('.minimap');
+    this.geoNote = this.body.querySelector('.geo-note');
     this.hudEl = this.body.querySelector('.hud');
     this.inputsEl = this.body.querySelector('.inputs');
     this.deltaEl = this.body.querySelector('.delta');
@@ -139,9 +140,12 @@ export class ViewBlock extends Block {
   }
 
   render(f) {
-    this.scene.setCar('a', f.sa);
-    this.scene.setCar('b', f.sb);
-    this.scene.render(f.sa, f.dt);
+    const positioned = (st) => st && Number.isFinite(st.x) && Number.isFinite(st.z) ? st : null;
+    const a = positioned(f.sa), b = positioned(f.sb);
+    this.geoNote.hidden = !f.has || !!(f.track && a);
+    this.scene.setCar('a', a);
+    this.scene.setCar('b', b);
+    this.scene.render(a, f.dt);
     const hud = !!(this.spec.hud && f.has);
     this.hudEl.hidden = !hud;
     if (hud) {
@@ -151,7 +155,7 @@ export class ViewBlock extends Block {
     // миникарта — когда трасса не видна целиком (сверху её и так видно)
     const showMini = f.has && !!f.mini && this.spec.cam !== 'top';
     this.mini.hidden = !showMini;
-    if (showMini) drawMinimap(this.mini, f.mini, f.sa, f.sb);
+    if (showMini) drawMinimap(this.mini, f.mini, a, b);
   }
 
   dispose() {
@@ -263,17 +267,18 @@ export class InputsBlock extends Block {
     if (!f.has) { if (this.last) { this.box.innerHTML = ''; this.last = ''; } return; }
     const row = (key, s) => {
       if (!s) return '';
-      const pct = (v) => Math.round(Math.max(0, Math.min(1, v)) * 100);
-      const gear = s.gear < 0 ? 'R' : s.gear === 0 ? 'N' : String(s.gear);
+      const pct = (v) => Number.isFinite(v) ? Math.round(Math.max(0, Math.min(1, v)) * 100) : null;
+      const label = (v) => pct(v) == null ? '—' : `${pct(v)}%`;
+      const gear = s.gear == null ? '—' : s.gear < 0 ? 'R' : s.gear === 0 ? 'N' : String(s.gear);
       return `<div class="g-row" style="--c:var(--car-${key})">
         <span class="tag ${key}">${key === 'a' ? 'А' : 'Б'}</span>
-        <span class="g-wheel" style="transform:rotate(${(-s.steer).toFixed(1)}deg)">${WHEEL}</span>
+        <span class="g-wheel" style="${Number.isFinite(s.steer) ? `transform:rotate(${(-s.steer).toFixed(1)}deg)` : 'opacity:.35'}" title="${Number.isFinite(s.steer) ? '' : 'Нет данных о руле'}">${WHEEL}</span>
         <div class="g-bars">
-          <div class="g-bar thr"><i style="width:${pct(s.thr)}%"></i><b>${pct(s.thr)}%</b></div>
-          <div class="g-bar brk"><i style="width:${pct(s.brk)}%"></i><b>${pct(s.brk)}%</b></div>
+          <div class="g-bar thr"><i style="width:${pct(s.thr) ?? 0}%"></i><b>${label(s.thr)}</b></div>
+          <div class="g-bar brk"><i style="width:${pct(s.brk) ?? 0}%"></i><b>${label(s.brk)}</b></div>
         </div>
         <span class="g-gear">${gear}</span>
-        <span class="g-spd">${(s.speed * 3.6).toFixed(0)}<small>км/ч</small></span>
+        <span class="g-spd">${Number.isFinite(s.speed) ? (s.speed * 3.6).toFixed(0) : '—'}<small>км/ч</small></span>
       </div>`;
     };
     const html = `${row('a', f.sa)}${row('b', f.sb)}${f.delta ? `<div class="g-delta">${f.delta}</div>` : ''}`;
@@ -301,7 +306,10 @@ export class MapBlock extends Block {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
     const tr = f.track;
-    if (!tr) return;
+    if (!tr) {
+      if (f.has) { g.fillStyle = '#8A9099'; g.font = '12px system-ui'; g.textAlign = 'center'; g.fillText('Нет GPS-координат', w / 2, h / 2); }
+      return;
+    }
     const key = `${w}x${h}|${tr.n}|${tr.pts[0]}`;
     if (key !== this.key) {
       // схема вписывается в блок; поворот не нужен — север вверху, как на виде сверху
@@ -326,7 +334,7 @@ export class MapBlock extends Block {
       g.beginPath(); g.arc(x, y, k ? 3.5 : 4.5, 0, Math.PI * 2); g.fill();
     });
     const dot = (st, color) => {
-      if (!st) return;
+      if (!st || !Number.isFinite(st.x) || !Number.isFinite(st.z)) return;
       const [x, y] = this.map(st.x, st.z);
       g.fillStyle = color; g.strokeStyle = '#0b0c0e'; g.lineWidth = 3;
       g.beginPath(); g.arc(x, y, 8, 0, Math.PI * 2); g.fill(); g.stroke();
@@ -338,6 +346,56 @@ export class MapBlock extends Block {
 
 // ---------- сектора ----------
 
+// Граница сектора должна быть внутри записанной дистанции, а не в области зажатого к краю timeAtDist.
+// Ищем первое пересечение (в том числе если машина остановилась точно на границе).
+function sectorCrossing(lap, d) {
+  if (!coversDist(lap, d)) return null;
+  let lo = 0, hi = lap.n - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (lap.dist[mid] >= d) hi = mid; else lo = mid + 1; }
+  const i = lo, end = lap.t[i];
+  if (!Number.isFinite(end)) return null;
+  if (lap.dist[i] === d) return end;
+  if (!i) return null;
+  const start = lap.t[i - 1], a = lap.dist[i - 1], z = lap.dist[i];
+  if (!Number.isFinite(start) || end <= start || end - start > 0.5 || !(z > a)) return null;
+  return start + (end - start) * (d - a) / (z - a);
+}
+
+function sectorBounds(L, sectors) {
+  if (!(Number.isFinite(L) && L > 0) || !Array.isArray(sectors) || !sectors.length ||
+      sectors.some((p, i) => !Number.isFinite(p) || p <= 0 || p >= 1 || (i && p <= sectors[i - 1]))) return [];
+  return [0, ...sectors.map((p) => p * L), L];
+}
+
+function sectorTimes(lap, bounds) {
+  if (!lap?.lap?.complete || !bounds.length) return null;
+  const total = Number.isFinite(lap.lap.time) && lap.lap.time > 0 ? lap.lap.time : null;
+  // Полный круг подтверждает пересечение линии. Для внутренних границ требуются записанные точки.
+  const crossings = [0, ...bounds.slice(1, -1).map((d) => sectorCrossing(lap, d)), total];
+  return crossings.slice(0, -1).map((a, i) => {
+    const b = crossings[i + 1];
+    return Number.isFinite(a) && Number.isFinite(b) && b > a ? b - a : null;
+  });
+}
+
+// Подсказываем только по действительно сопоставимым границам: iRacing отдаёт их в SplitTimeInfo.
+// LMU пока использует оценочную длину, а MoTeC не отдаёт границы секторов — без вывода о потере.
+export function largestSectorLoss(data, rows) {
+  const { a, b, L, sectors } = data;
+  if (!a?.lap?.complete || !b?.lap?.complete || !a.meta?.trackId || a.meta.trackId !== b.meta?.trackId ||
+      !sectorBounds(L, sectors).length || rows.length !== sectors.length + 1) return null;
+  const matches = (lap) => lap.meta.source === 'iracing' && lap.meta.trackLengthEstimated !== true &&
+    Number.isFinite(lap.meta.trackLength) && Math.abs(lap.meta.trackLength - L) <= 1 &&
+    Array.isArray(lap.meta.sectors) && lap.meta.sectors.length === sectors.length &&
+    lap.meta.sectors.every((p, i) => Number.isFinite(p) && Math.abs(p - sectors[i]) <= 0.00001);
+  if (!matches(a) || !matches(b) || rows.some((r) => !Number.isFinite(r.a) || !Number.isFinite(r.b) || r.a <= 0 || r.b <= 0)) return null;
+  const ms = rows.map((r) => Math.round((r.a - r.b) * 1000));
+  const max = Math.max(0, ...ms);
+  if (!max) return null;
+  const index = ms.indexOf(max), ties = ms.filter((v) => v === max).length;
+  return { index, value: (max / 1000).toFixed(3), ties };
+}
+
 export class SectorsBlock extends Block {
   constructor(spec, ctx) {
     super(spec, ctx, '<span class="sp"></span>');
@@ -345,45 +403,57 @@ export class SectorsBlock extends Block {
     this.box = this.body.firstElementChild;
     this.rows = null;
     this.cur = -1;
+    this.loss = null;
+    this.box.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-loss-sector]');
+      if (!btn || !this.loss || Number(btn.dataset.lossSector) !== this.loss.index) return;
+      this.ctx.zoomSector(this.loss.index, this.bounds[this.loss.index]);
+    });
   }
 
   // время секторов: от границы до границы по дистанции; последний сектор — до конца круга
   setData(d) {
     if (this.a === d.a && this.b === d.b) return;
-    this.a = d.a; this.b = d.b;
-    if (!d.a || !d.L) { this.rows = null; this.box.innerHTML = ''; return; }
-    const bounds = [0, ...(d.sectors || []).map((p) => p * d.L), d.L];
-    const times = (lap) => bounds.slice(0, -1).map((x, k) => {
-      const t1 = k === bounds.length - 2 ? (lap.time ?? lap.end) : timeAtDist(lap, bounds[k + 1]);
-      return t1 - timeAtDist(lap, x);
-    });
-    const ta = times(d.a), tb = d.b ? times(d.b) : null;
-    this.bounds = bounds;
+    this.a = d.a; this.b = d.b; this.loss = null;
+    if (!d.a || !d.a.lap?.complete) {
+      this.rows = null;
+      this.box.innerHTML = d.a ? '<p class="sec-hint">Нужен полный круг для итогов секторов.</p>' : '';
+      return;
+    }
+    this.bounds = sectorBounds(d.L, d.sectors);
+    const ta = sectorTimes(d.a, this.bounds) || [], tb = sectorTimes(d.b, this.bounds);
     this.rows = ta.map((t, k) => ({ a: t, b: tb ? tb[k] : null }));
-    this.total = { a: d.a.time ?? d.a.end, b: d.b ? (d.b.time ?? d.b.end) : null };
+    this.total = { a: d.a.lap.time ?? null, b: d.b?.lap?.complete ? d.b.lap.time ?? null : null };
+    this.loss = largestSectorLoss(d, this.rows);
     this.cur = -1;
     this.paint(-1);
   }
 
   paint(cur) {
     const diff = (a, b) => {
-      if (b == null) return '<td class="d">—</td>';
-      const v = a - b;
-      return `<td class="d ${v > 0.0005 ? 'loss' : v < -0.0005 ? 'gain' : ''}">${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(3)}</td>`;
+      if (!Number.isFinite(a) || !Number.isFinite(b)) return '<td class="d">—</td>';
+      const v = a - b, value = Math.abs(v).toFixed(3);
+      const sign = Number(value) === 0 ? '' : v > 0 ? '+' : '−';
+      return `<td class="d ${sign === '+' ? 'loss' : sign === '−' ? 'gain' : ''}">${sign}${value}</td>`;
     };
-    const sec = (v) => (v == null ? '—' : v < 60 ? v.toFixed(3) : fmtLap(v));
-    this.box.innerHTML = `<table>
+    const sec = (v) => (!Number.isFinite(v) ? '—' : v < 60 ? v.toFixed(3) : fmtLap(v));
+    const loss = this.loss;
+    const insight = loss ? `<button class="sec-loss" type="button" data-loss-sector="${loss.index}" title="Показать сектор в графиках и перемотать круг"><span>Наибольшая потеря А к Б${loss.ties > 1 ? ' · есть равная' : ''}</span><b>S${loss.index + 1} · +${loss.value} с ${icon('arrow-right', 'sm')}</b></button>` : '';
+    this.box.innerHTML = `${insight}<table>
       <thead><tr><th></th><th><span class="tag a">А</span></th><th><span class="tag b">Б</span></th><th>Разница</th></tr></thead>
       <tbody>${this.rows.map((r, k) => `<tr class="${k === cur ? 'cur' : ''}"><td class="n">S${k + 1}</td><td>${sec(r.a)}</td><td>${sec(r.b)}</td>${diff(r.a, r.b)}</tr>`).join('')}</tbody>
       <tfoot><tr><td class="n">Круг</td><td>${fmtLap(this.total.a)}</td><td>${this.total.b == null ? '—' : fmtLap(this.total.b)}</td>${diff(this.total.a, this.total.b)}</tr></tfoot>
-    </table>${this.b ? '' : '<p class="sec-hint">Выберите эталон — кнопка «Б» у круга, — чтобы увидеть разницу.</p>'}`;
+    </table>${this.bounds.length ? '' : '<p class="sec-hint">В записи нет известных границ секторов.</p>'}${this.b ? '' : '<p class="sec-hint">Выберите эталон — кнопка «Б» у круга, — чтобы увидеть разницу.</p>'}`;
   }
 
   render(f) {
-    if (!this.rows || !f.has) return;
+    if (!this.rows?.length || !f.has) return;
     let k = 0;
     while (k < this.bounds.length - 2 && f.sa.dist >= this.bounds[k + 1]) k++;
-    if (k !== this.cur) { this.cur = k; this.paint(k); }
+    if (k !== this.cur) {
+      this.cur = k;
+      this.box.querySelectorAll('tbody tr').forEach((el, i) => el.classList.toggle('cur', i === k));
+    }
   }
 }
 

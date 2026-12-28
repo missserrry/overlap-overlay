@@ -1,5 +1,6 @@
 import { connect, setupPage, onAbsChange } from '/common/overlay.js';
 import { absLatch } from '/common/pedals.js';
+import { timingReceiver } from '/common/timing-freshness.js';
 
 const params = setupPage();
 const FORCE = params.get('force') === '1';   // превью в панели: лампа то горит, то нет
@@ -19,7 +20,7 @@ const ICON = `<svg viewBox="0 0 120 80" fill="none" stroke="currentColor" stroke
 </svg>`;
 
 function build() {
-  held = absLatch(cfg.hold);
+  held.setHold(cfg.hold);
   root.innerHTML = cfg.look === 'text' ? '<div class="txt">ABS</div>' : ICON;
   root.classList.toggle('hide', cfg.idle === 'hide');
   layout();
@@ -33,14 +34,15 @@ function layout() {
 }
 
 function render() {
-  const on = FORCE ? ((Date.now() / 1200) | 0) % 2 === 0 : !!model && held(model);
-  root.classList.toggle('on', on);
-  root.classList.toggle('off', !on);
+  const known=FORCE||!!model&&held.isKnown();
+  const on=FORCE?((Date.now()/1200)|0)%2===0:known&&held.isOn();
+  root.classList.toggle('hidden',!known);root.classList.toggle('on',!!on);root.classList.toggle('off',known&&!on);
 }
 
 onAbsChange((obj) => { cfg = { ...DEFAULTS, ...obj }; build(); });
 window.addEventListener('resize', layout);
 // флаг ABS и тормоз уже есть в модели Dash
-connect('dash', (msg) => { model = msg.data; render(); });
-setInterval(render, 100);   // подсветка гаснет по времени, даже если данные перестали приходить
+const receiver=timingReceiver((m,f)=>{model=m;if(m)held.ingest(m,f.observedAt);else held.clear();render();});
+connect('dash',receiver.push);
+setInterval(()=>{receiver.expire();render();},50);   // подсветка гаснет по времени, даже если данные перестали приходить
 build();

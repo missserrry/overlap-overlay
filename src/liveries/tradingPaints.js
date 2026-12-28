@@ -5,12 +5,20 @@
 //   4. Не качаем повторно то, что уже лежит с тем же размером; старое чистим через N дней.
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+const safe = require('../setups/safeFiles');
 const bzip = require('seek-bzip');
 const { XMLParser } = require('fast-xml-parser');
 
 const FETCH_URL = 'https://fetch.tradingpaints.gg/fetch.php';
 const CAR_TYPES = ['car', 'car_decal', 'car_num', 'car_spec'];
 const DAY = 24 * 3600 * 1000;
+const MAX_XML=4*1024*1024, MAX_DOWNLOAD=32*1024*1024, MAX_SKIN=128*1024*1024;
+// Official downloader firewall domains: help.tradingpaints.com/downloader/which-domains-and-urls-should-i-allow-through-my-firewall-for-proper-operation-of-the-trading-paints-downloader/
+const TP_HOSTS = new Set(['dl.tradingpaints.com','dl1.tradingpaints.gg','dl2.tradingpaints.gg','fetch.tradingpaints.gg','showroom-assets.tradingpaints.gg','update.tradingpaints.gg']);
+const TYPES=new Set([...CAR_TYPES,'helmet','suit']);
+const validId=(x,zero=false)=>/^\d+$/.test(String(x??''))&&Number.isSafeInteger(Number(x))&&Number(x)>=(zero?0:1);
+const declaredSize=(x)=>Number.isFinite(Number(x))&&Number(x)>0?Number(x):0;
 
 const DEFAULT_SETTINGS = {
   enabled: false,      // выключено по умолчанию: не качать параллельно с Kapps/официальным загрузчиком
@@ -32,7 +40,7 @@ class TradingPaints {
    * @param {string} [o.fetchUrl] для тестов
    */
   constructor(o) {
-    this.paintDir = o.paintDir;
+    this.paintDir = path.resolve(o.paintDir);
     this.dataFile = o.dataFile;
     this.getSettings = () => ({ ...DEFAULT_SETTINGS, ...(o.getSettings() || {}) });
     this.reloadTexture = o.reloadTexture;
@@ -41,7 +49,7 @@ class TradingPaints {
     this.allowHttp = !!o.allowHttp; // только для тестов с локальной заглушкой; по-настоящему — только https
     this.data = this.loadData();
     this.log = [];
-    this.status = { state: 'idle', total: 0, done: 0, totalBytes: 0, doneBytes: 0, lastFetch: null };
+    this.status = { state: 'idle', total: 0, done: 0, totalBytes: 0, doneBytes: 0, success: 0, failed: 0, skipped: 0, lastFetch: null };
     this.lastKey = null;
     this.pending = null;   // сессия, пришедшая во время загрузки
     this.running = false;
@@ -61,17 +69,18 @@ class TradingPaints {
 
   loadData() {
     try {
-      return JSON.parse(fs.readFileSync(this.dataFile, 'utf8'));
+      const parsed=JSON.parse(fs.readFileSync(this.dataFile,'utf8'));
+      if(!parsed||!parsed.skins||typeof parsed.skins!=='object'||Array.isArray(parsed.skins))throw new Error('Invalid cache');
+      return {version:2,skins:Object.fromEntries(Object.entries(parsed.skins).filter(([p,r])=>safe.within(this.paintDir,p)&&r&&typeof r==='object'&&!Array.isArray(r)))};
     } catch {
-      return { version: 1, skins: {} };
+      return { version: 2, skins: {} };
     }
   }
 
   saveData() {
     fs.mkdirSync(path.dirname(this.dataFile), { recursive: true });
-    const tmp = this.dataFile + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(this.data));
-    fs.renameSync(tmp, this.dataFile);
+    const tmp=this.dataFile+'.'+crypto.randomUUID()+'.tmp';
+    try{fs.writeFileSync(tmp,JSON.stringify(this.data),{flag:'wx'});fs.renameSync(tmp,this.dataFile);}finally{try{fs.unlinkSync(tmp);}catch{}}
   }
 
   snapshot() {
@@ -98,182 +107,139 @@ class TradingPaints {
   }
 
   async run(session, req) {
-    this.running = true;
-    try {
-      const cars = await this.fetchList(req);
-      if (cars) await this.downloadAll(session, req, cars);
-      this.clean();
-    } finally {
-      this.running = false;
-      this.status.state = 'idle';
+    this.running=true;let done=false;
+    try{
+      if(!this.getSettings().enabled){this.status.state='paused';return;}
+      const cars=await this.fetchList(req);
+      if(!this.getSettings().enabled){this.status.state='paused';return;}
+      if(cars==null){this.status.state='error';return;}
+      await this.downloadAll(session,req,cars);
+      if(this.getSettings().enabled){this.clean();done=true;}else this.status.state='paused';
+    } catch(e){this.status.state='error';this.write('error','Livery operation failed: '+e.message);}
+    finally{
+      this.running=false;
+      if(done)this.status.state=this.status.failed?'error':'idle';
       this.onChange();
-      if (this.pending) {
-        const p = this.pending;
-        this.pending = null;
-        this.lastKey = null;
-        this.onSession(p.session, p.loadNumTextures);
-      }
+      if(this.pending){const p=this.pending;this.pending=null;this.lastKey=null;if(this.getSettings().enabled)this.onSession(p.session,p.loadNumTextures);}
     }
   }
 
-  async fetchList(req) {
-    this.status = { ...this.status, state: 'fetching', lastFetch: new Date().toISOString() };
-    this.onChange();
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      try {
-        const res = await fetch(this.fetchUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams(req.form).toString(),
-          signal: AbortSignal.timeout(30000),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const xml = await res.text();
-        let cars = this.parser.parse(xml)?.TPXML?.Cars?.Car ?? [];
-        if (!Array.isArray(cars)) cars = [cars];
-        return cars;
-      } catch (e) {
-        this.write('warning', `Не удалось получить список ливрей (${e.message}), повтор через 5 с`);
-        await sleep(5000);
-      }
+  allowedURL(value){
+    try{const u=new URL(String(value));if(u.username||u.password)return false;
+      if(this.allowHttp){const t=new URL(this.fetchUrl);return u.origin===t.origin&&['127.0.0.1','localhost','[::1]'].includes(u.hostname)&&['http:','https:'].includes(u.protocol);}
+      return u.protocol==='https:'&&TP_HOSTS.has(u.hostname)&&(!u.port||u.port==='443');
+    }catch{return false;}
+  }
+
+  async fetchList(req){
+    this.status={state:'fetching',total:0,done:0,totalBytes:0,doneBytes:0,success:0,failed:0,skipped:0,lastFetch:new Date().toISOString()};this.onChange();
+    if(!this.allowedURL(this.fetchUrl))return null;
+    for(let attempt=1;attempt<=3;attempt++){
+      if(!this.getSettings().enabled)return null;
+      try{
+        const res=await fetch(this.fetchUrl,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(req.form).toString(),signal:AbortSignal.timeout(30000),redirect:'error'});
+        if(!res.ok)throw new Error('HTTP '+res.status);
+        const xml=(await responseBytes(res,MAX_XML)).toString('utf8');if(/<!DOCTYPE|<!ENTITY/i.test(xml))throw new Error('Unexpected XML declaration');
+        const parsed=this.parser.parse(xml)?.TPXML;if(!parsed||typeof parsed!=='object')throw new Error('Unexpected livery response');
+        let cars=parsed.Cars?.Car??[];if(!Array.isArray(cars))cars=[cars];
+        return cars.filter(c=>c&&typeof c==='object').slice(0,2000);
+      }catch(e){this.write('warning','Livery list unavailable: '+e.message);if(attempt<3&&this.getSettings().enabled)await sleep(5000);}
     }
     return null;
   }
 
-  async downloadAll(session, req, cars) {
-    const s = this.getSettings();
-    const queue = [];
-    for (const car of orderCars(cars, req)) {
-      const type = String(car.type);
-      if (req.teamRacing && !CAR_TYPES.includes(type) && car.teamid === '0') continue; // личный шлем в командной гонке
-      if (!s.helmets && (type === 'helmet' || type === 'suit')) continue;
-      if (!s.decals && type === 'car_decal') continue;
-      if (!s.specMaps && type === 'car_spec') continue;
-
-      const driver = findDriver(req.drivers, car, req.teamRacing);
-      if (!driver) continue;
-      if (!s.myOwn && driver.CarIdx === req.myCarIdx) continue;
-
-      const skinPath = this.skinPath(car, driver);
-      if (!skinPath) continue;
-      if (this.isSame(skinPath, car)) {
-        this.touch(skinPath, car);
-        continue;
-      }
-      // одна запись на машину и тип: если пришло дважды — берём последнюю
-      const dup = queue.findIndex((q) => q.car.carid === car.carid && q.car.type === car.type && q.driver.CarIdx === driver.CarIdx);
-      if (dup >= 0) queue.splice(dup, 1);
-      queue.push({ car, driver, skinPath });
+  permits(car,driver,s,req){
+    const type=String(car.type);
+    return s.enabled&&(s.helmets||!['helmet','suit'].includes(type))&&(s.decals||type!=='car_decal')&&(s.specMaps||type!=='car_spec')&&(s.myOwn||driver.CarIdx!==req.myCarIdx)&&(!req.teamRacing||CAR_TYPES.includes(type)||String(car.teamid)!=='0');
+  }
+  async downloadAll(_session,req,cars){
+    const byPath=new Map();
+    for(const car of orderCars(cars,req)){
+      const driver=findDriver(req.drivers,car,req.teamRacing);if(!driver||!this.permits(car,driver,this.getSettings(),req))continue;
+      const skinPath=this.skinPath(car,driver);if(skinPath)byPath.set(skinPath,{car,driver,skinPath});
     }
+    const queue=[];
+    for(const item of byPath.values()){if(this.isSame(item.skinPath,item.car)){this.touch(item.skinPath,item.car);this.status.skipped++;}else queue.push(item);}
     this.saveData();
-
-    if (!queue.length) {
-      this.write('info', 'Все ливреи уже на месте');
-      return;
-    }
-    const totalBytes = queue.reduce((n, q) => n + (Number(q.car.filesize) || 0), 0);
-    this.status = { ...this.status, state: 'downloading', total: queue.length, done: 0, totalBytes, doneBytes: 0 };
-    this.write('info', `${queue.length} ливр. / ${formatBytes(totalBytes)} к загрузке`);
-
-    for (const item of queue) {
-      const ok = await this.downloadOne(item);
+    if(!queue.length){this.write('info','No new eligible liveries to download');return;}
+    const totalBytes=queue.reduce((n,q)=>n+declaredSize(q.car.filesize),0);
+    this.status={...this.status,state:'downloading',total:queue.length,done:0,totalBytes,doneBytes:0,success:0,failed:0};this.onChange();
+    for(const item of queue){
+      if(!this.getSettings().enabled){this.status.state='paused';break;}
+      if(!this.permits(item.car,item.driver,this.getSettings(),req)){this.status.skipped++;this.status.done++;continue;}
+      const result=await this.downloadOne(item);if(result==='paused'){this.status.state='paused';break;}
       this.status.done++;
-      this.status.doneBytes += Number(item.car.filesize) || 0;
-      if (ok) {
-        this.reloadTexture(item.driver.CarIdx);
-        const who = item.car.teamid !== '0' && req.teamRacing ? item.driver.TeamName : item.driver.UserName;
-        this.write('info', `Загружено ${item.car.type.padStart(9)} #${String(item.driver.CarNumber ?? '').padStart(3)} ${who}`);
-      }
+      if(result==='success'){this.status.success++;this.status.doneBytes+=declaredSize(item.car.filesize);try{this.reloadTexture(item.driver.CarIdx);}catch(e){this.write('warning','Texture reload failed: '+e.message);}}
+      else if(result==='skipped')this.status.skipped++;else this.status.failed++;
       this.onChange();
     }
     this.saveData();
-    this.write('info', 'Загрузка завершена');
+    this.write(this.status.failed?'warning':'info',`Liveries: downloaded ${this.status.success}, skipped ${this.status.skipped}, failed ${this.status.failed}`);
   }
 
   // Куда класть файл — те же имена, что у Better TP и официального загрузчика
   skinPath(car, driver) {
-    const team = car.teamid && car.teamid !== '0';
-    const dir = String(car.directory || '');
-    if (dir === 'helmets' || dir === 'suits' || car.type === 'helmet' || car.type === 'suit') {
-      const folder = dir || (car.type === 'helmet' ? 'helmets' : 'suits');
-      return path.join(this.paintDir, folder, team ? `team_${car.teamid}.tga` : `${car.userid}.tga`);
-    }
-    const carPath = String(driver.CarPath || '').trim();
-    if (!carPath || /[\\/:*?"<>|]|\.\./.test(carPath)) return null;
-    const name = team ? `${car.type}_team_${car.teamid}` : `${car.type}_${car.userid}`;
-    return path.join(this.paintDir, carPath, name + (car.type === 'car_spec' ? '.mip' : '.tga'));
+    try{const type=String(car.type),dir=String(car.directory||''),team=String(car.teamid??'0');
+      if(!TYPES.has(type)||!validId(team,true)||(!validId(car.userid)&&team==='0'))return null;
+      let folder,name;
+      if(type==='helmet'||type==='suit'){folder=type==='helmet'?'helmets':'suits';if(dir&&dir!==folder)return null;name=(team!=='0'?'team_'+team:String(car.userid))+'.tga';}
+      else{folder=safe.segment(String(driver.CarPath||''));if(dir)safe.segment(dir);name=type+'_'+(team!=='0'?'team_'+team:String(car.userid))+(type==='car_spec'?'.mip':'.tga');}
+      safe.segment(folder);safe.segment(name);const file=path.join(this.paintDir,folder,name);return safe.within(this.paintDir,file)?file:null;
+    }catch{return null;}
   }
 
-  isSame(skinPath, car) {
-    const rec = this.data.skins[skinPath];
-    if (!rec || !fs.existsSync(skinPath)) return false;
-    try {
-      const size = fs.statSync(skinPath).size;
-      return rec.realFilesize === size && Number(rec.filesize) === Number(car.filesize);
-    } catch {
-      return false;
-    }
+  owned(skinPath){const rec=this.data.skins[skinPath];return !!rec&&safe.matches(this.paintDir,{file:skinPath,sha256:rec.sha256,bytes:rec.realFilesize},MAX_SKIN);}
+  isSame(skinPath,car){const rec=this.data.skins[skinPath];return !!rec&&this.owned(skinPath)&&Number(rec.filesize)===Number(car.filesize)&&rec.source===String(car.file||'');}
+  touch(skinPath,car,realFilesize,sha256){
+    const rec=this.data.skins[skinPath]||{};if(!sha256&&!this.owned(skinPath))return;
+    this.data.skins[skinPath]={...rec,filesize:declaredSize(car.filesize),realFilesize:realFilesize??rec.realFilesize,sha256:sha256??rec.sha256,source:String(car.file||''),type:car.type,lastUsed:Date.now()};
   }
 
-  touch(skinPath, car, realFilesize) {
-    const rec = this.data.skins[skinPath] || {};
-    this.data.skins[skinPath] = {
-      ...rec,
-      filesize: Number(car.filesize) || 0,
-      realFilesize: realFilesize ?? rec.realFilesize ?? null,
-      type: car.type,
-      lastUsed: Date.now(),
-    };
-  }
-
-  async downloadOne({ car, driver, skinPath }) {
-    const url = String(car.file || '');
-    if (!(this.allowHttp ? /^https?:\/\//i : /^https:\/\//i).test(url)) {
-      this.write('warning', `Пропуск ${car.type} #${driver.CarNumber}: нет ссылки на файл`);
-      return false;
-    }
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      try {
-        const res = await fetch(url, { signal: AbortSignal.timeout(60000) });
-        if (res.status !== 200) {
-          this.write('warning', `Сервер ответил ${res.status}, пропуск ${car.type} #${driver.CarNumber}`);
-          return false;
+  async downloadOne({car,driver,skinPath}){
+    if(!this.getSettings().enabled)return 'paused';
+    if(!this.allowedURL(car.file)||this.skinPath(car,driver)!==skinPath||declaredSize(car.filesize)>MAX_DOWNLOAD){this.write('warning','Unsafe or oversized livery download rejected');return 'failed';}
+    // Never adopt, replace, or delete an unmanaged or locally modified paint.
+    try{fs.lstatSync(skinPath);if(!this.owned(skinPath)){this.write('warning','Existing unmanaged/modified paint preserved: '+path.basename(skinPath));return 'skipped';}}catch(e){if(e.code!=='ENOENT'){this.write('warning',e.message);return 'failed';}}
+    for(let attempt=1;attempt<=3;attempt++){
+      if(!this.getSettings().enabled)return 'paused';
+      let tmp=null;
+      try{
+        let url=String(car.file),res;for(let redirect=0;redirect<4;redirect++){
+          if(!this.allowedURL(url))throw new Error('Unapproved livery host');
+          res=await fetch(url,{signal:AbortSignal.timeout(60000),redirect:'manual'});
+          if(![301,302,303,307,308].includes(res.status))break;
+          const to=res.headers.get('location');if(!to)throw new Error('Invalid redirect');await res.body?.cancel();url=new URL(to,url).toString();res=null;
         }
-        let body = Buffer.from(await res.arrayBuffer());
-        if (!body.length) throw new Error('пустой ответ');
-        if (car.type !== 'car_spec' && body[0] === 0x42 && body[1] === 0x5a && body[2] === 0x68) body = bzip.decode(body); // «BZh»
-        fs.mkdirSync(path.dirname(skinPath), { recursive: true });
-        const tmp = skinPath + '.part';
-        fs.writeFileSync(tmp, body);
-        fs.renameSync(tmp, skinPath);
-        this.touch(skinPath, car, body.length);
-        return true;
-      } catch (e) {
-        this.write('warning', `Не скачалось ${car.type} #${driver.CarNumber} (${e.message}), повтор через 5 с`);
-        await sleep(5000);
-      }
+        if(!res||res.status!==200){if(res?.body)await res.body.cancel();this.write('warning',"Ливрея недоступна на сервере");return 'failed';}
+        let body=await responseBytes(res,MAX_DOWNLOAD);if(!body.length)throw new Error('Empty response');
+        if(car.type!=='car_spec'&&body[0]===0x42&&body[1]===0x5a&&body[2]===0x68)body=decodeBounded(body);
+        if(!body.length||body.length>MAX_SKIN)throw new Error('Invalid livery size');
+        if(!this.getSettings().enabled)return 'paused';
+        const rel=path.relative(this.paintDir,skinPath).split(path.sep),folder=rel.slice(0,-1),name=rel.at(-1);
+        safe.targetPath(this.paintDir,folder,name,true);
+        let exists=false;try{fs.lstatSync(skinPath);exists=true;}catch(e){if(e.code!=='ENOENT')throw e;}
+        if(exists&&!this.owned(skinPath))return 'skipped';
+        if(!exists){const rec=safe.exclusiveWrite(this.paintDir,folder,name,body);if(!rec)return 'skipped';this.touch(skinPath,car,rec.bytes,rec.sha256);return 'success';}
+        const part=safe.exclusiveWrite(this.paintDir,folder,'.'+crypto.randomUUID()+'.part',body);if(!part)throw new Error('Cannot create temporary file');tmp=part.file;
+        if(!this.getSettings().enabled)return 'paused';
+        if(!this.owned(skinPath))return 'skipped';
+        fs.renameSync(tmp,skinPath);tmp=null;this.touch(skinPath,car,part.bytes,part.sha256);return 'success';
+      }catch(e){this.write('warning','Livery transfer failed: '+e.message);if(attempt<3&&this.getSettings().enabled)await sleep(5000);}
+      finally{if(tmp)try{fs.unlinkSync(tmp);}catch{}}
     }
-    return false;
+    return 'failed';
   }
 
   // Удаляем только то, что качали сами и что не использовалось cleanAfterDays дней
-  clean() {
-    const days = Number(this.getSettings().cleanAfterDays) || 0;
-    if (days <= 0) return;
-    const limit = Date.now() - days * DAY;
-    let count = 0, bytes = 0;
-    for (const [p, rec] of Object.entries(this.data.skins)) {
-      if ((rec.lastUsed || 0) >= limit) continue;
-      if (!p.startsWith(this.paintDir)) { delete this.data.skins[p]; continue; }
-      try {
-        bytes += fs.statSync(p).size;
-        fs.unlinkSync(p);
-        count++;
-      } catch { /* файла уже нет */ }
-      delete this.data.skins[p];
+  clean(){
+    const settings=this.getSettings(),days=Number(settings.cleanAfterDays)||0;if(!settings.enabled||days<=0)return;
+    const limit=Date.now()-days*DAY;let count=0,bytes=0;
+    for(const [p,rec] of Object.entries(this.data.skins)){
+      if((rec.lastUsed||0)>=limit)continue;
+      if(!this.owned(p)){delete this.data.skins[p];continue;}
+      try{const file=safe.checkedFile(this.paintDir,p);if(!this.owned(p))continue;fs.unlinkSync(file.file);bytes+=file.stat.size;count++;delete this.data.skins[p];}catch{ /* retry later */ }
     }
-    if (count) this.write('info', `Удалено старых ливрей: ${count}, освобождено ${formatBytes(bytes)}`);
-    this.saveData();
+    if(count)this.write('info',`Cleaned ${count} old managed liveries, ${formatBytes(bytes)}`);this.saveData();
   }
 }
 
@@ -282,7 +248,7 @@ class TradingPaints {
 function buildRequest(session, loadNumTextures) {
   const di = session.DriverInfo;
   const wi = session.WeekendInfo || {};
-  const drivers = (di.Drivers || []).filter((d) => !d.CarIsPaceCar && !d.IsSpectator && d.UserID > 0);
+  const drivers = (Array.isArray(di.Drivers)?di.Drivers:[]).filter(d=>{try{return d&&!d.CarIsPaceCar&&!d.IsSpectator&&validId(d.UserID)&&validId(d.TeamID??0,true)&&!!safe.segment(d.CarPath)&&!/[=,]/.test(String(d.CarNumberRaw??''));}catch{return false;}});
   if (!drivers.length) return null;
   const me = drivers.find((d) => d.CarIdx === di.DriverCarIdx);
   const teamRacing = !!Number(wi.TeamRacing);
@@ -312,7 +278,7 @@ function orderCars(cars, req) {
 }
 
 function matches(d, car, teamRacing) {
-  if (teamRacing && CAR_TYPES.includes(String(car.type)) && String(d.TeamID) === String(car.teamid)) return true;
+  if (teamRacing && CAR_TYPES.includes(String(car.type)) && validId(car.teamid)) return String(d.TeamID) === String(car.teamid);
   return String(d.UserID) === String(car.userid);
 }
 
@@ -327,6 +293,17 @@ function formatBytes(n) {
   return `${(n / 1024 ** e).toFixed(e ? 1 : 0)}${u[e]}`;
 }
 
+async function responseBytes(res,max){
+  const len=Number(res.headers.get('content-length'));if(Number.isFinite(len)&&len>max){await res.body?.cancel();throw new Error('Response exceeds size limit');}
+  if(!res.body)return Buffer.alloc(0);const reader=res.body.getReader(), chunks=[];let total=0;
+  try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>max)throw new Error('Response exceeds size limit');chunks.push(Buffer.from(value));}return Buffer.concat(chunks,total);}
+  finally{try{await reader.cancel();}catch{}reader.releaseLock();}
+}
+function decodeBounded(buf){
+  const chunks=[];let block=Buffer.allocUnsafe(1024*1024),offset=0,total=0;
+  bzip.decode(buf,{writeByte(byte){if(++total>MAX_SKIN)throw new Error('Decompressed livery exceeds size limit');block[offset++]=byte;if(offset===block.length){chunks.push(block);block=Buffer.allocUnsafe(1024*1024);offset=0;}}});
+  if(offset)chunks.push(block.subarray(0,offset));return Buffer.concat(chunks,total);
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 module.exports = { TradingPaints, buildRequest, DEFAULT_SETTINGS, formatBytes };

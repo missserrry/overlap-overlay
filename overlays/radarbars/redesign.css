@@ -1,0 +1,25 @@
+/* 0.18.0 Redesign: accepted local HUD design; Classic native CSS is untouched. */
+
+.rbw .bars-availability{display:none;}
+html[data-design="redesign"] .rbw .rbb{border-radius:0;overflow:visible;background:transparent;transition:none;}
+html[data-design="redesign"] .rbw.track:not(.bars-unavailable) .rbb{background:rgba(255,255,255,.085);}
+html[data-design="redesign"] body.edit .rbw:not(.bars-unavailable) .rbb{background:rgba(255,255,255,.14);}
+html[data-design="redesign"] .rbw .rbs{left:0;right:0;top:0!important;height:100%!important;border-radius:1px;background:var(--bar-color,var(--rj-danger,#ff3b30));box-shadow:none;transition:opacity 140ms ease-out;}
+html[data-design="redesign"] .rbw .rbb.l .rbs:nth-child(2){left:calc(var(--thick) + 4px);right:auto;width:var(--thick);}
+html[data-design="redesign"] .rbw .rbb.r .rbs:nth-child(2){right:calc(var(--thick) + 4px);left:auto;width:var(--thick);}
+html[data-design="redesign"] .rbw.bars-unavailable .rbb{background:none;}
+html[data-design="redesign"] .rbw .bars-availability{display:block;position:absolute;bottom:2px;left:0;right:0;text-align:center;font:700 clamp(9px,3vw,12px) "Montserrat",sans-serif;color:#d7dce0;text-shadow:0 1px 2px #111;white-space:nowrap;pointer-events:none;}
+html[data-design="redesign"] .rbw .bars-availability[hidden]{display:none;}
+@media(prefers-reduced-motion:reduce){html[data-design="redesign"] .rbw .rbs{transition:none!important;}}
+
+/* At manually tiny bounds, keep each occupied side distinct instead of letting two
+   configured rails overlap the opposite side. The chosen thickness remains unchanged
+   at every width where it fits. */
+html[data-design="redesign"] .rbw{--rail-gap:min(4px,2vw);--rail-thick:min(var(--thick),max(1px,calc((100vw - var(--rail-gap) * 3) / 4)));}
+html[data-design="redesign"] .rbw .rbb{width:var(--rail-thick);}
+html[data-design="redesign"] .rbw .rbb.l .rbs:nth-child(2){left:calc(var(--rail-thick) + var(--rail-gap));width:var(--rail-thick);}
+html[data-design="redesign"] .rbw .rbb.r .rbs:nth-child(2){right:calc(var(--rail-thick) + var(--rail-gap));width:var(--rail-thick);}
+@media(max-width:65px){
+ html[data-design="redesign"] .rbw .bars-availability{font-size:0;}
+ html[data-design="redesign"] .rbw .bars-availability::after{content:"Н/Д";font-size:8px;}
+}

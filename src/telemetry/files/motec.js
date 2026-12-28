@@ -8,6 +8,7 @@ const HEAD_META_PTR = 8;
 const HEAD_EVENT_PTR = 0x24;
 const CH_RECORD = 124;      // длина описания канала в цепочке
 const CH_NAME = 32, CH_UNIT = 72;
+const MAX_FILE = 1024 * 1024 * 1024, MAX_CHANNEL_BYTES = 192 * 1024 * 1024;
 
 const cstr = (buf, off, len) => {
   const end = buf.indexOf(0, off);
@@ -32,14 +33,18 @@ function readChannelList(buf) {
     });
     p = next;
   }
+  if (p) throw new Error('Invalid MoTeC channel descriptor chain');
   if (!list.length) throw new Error('в файле MoTeC нет каналов');
   return list;
 }
 
 function readValues(buf, c) {
+  const supported = c.float ? [2, 4, 8] : [1, 2, 4];
+  if (!supported.includes(c.size) || !c.freq || c.freq > 2000 || !c.n || c.dataPtr < 0x200 ||
+      c.dataPtr + c.n * c.size > buf.length || c.n * 8 > MAX_CHANNEL_BYTES) throw new Error('Invalid or oversized MoTeC channel');
   const out = new Float64Array(c.n);
-  if (!c.freq || !c.n || c.dataPtr + c.n * c.size > buf.length) return null;
   const k = (c.mul || 1) / (c.scale || 1) * 10 ** -c.dec;
+  if (!c.float && !Number.isFinite(k)) throw new Error('Invalid MoTeC channel scale');
   for (let i = 0; i < c.n; i++) {
     const o = c.dataPtr + i * c.size;
     let v;
@@ -79,7 +84,9 @@ function readHeader(buf) {
 // Сводка из .ldx рядом с файлом: { laps, fastestTime (с), fastestLap (номер с 1) } — или null
 function readLdx(file) {
   try {
-    const xml = fs.readFileSync(file.replace(/\.ld$/i, '.ldx'), 'utf8');
+    const side = file.replace(/\.ld$/i, '.ldx');
+    if (fs.statSync(side).size > 8 * 1024 * 1024) return null;
+    const xml = fs.readFileSync(side, 'utf8');
     const get = (id) => (xml.match(new RegExp(`Id="${id}"\\s+Value="([^"]*)"`)) || [])[1];
     const m = String(get('Fastest Time') || '').match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/);
     return {
@@ -118,12 +125,16 @@ const SIGNALS = {
 
 // Файл целиком: шапка, сводка .ldx и значения нужных каналов ({ values, freq, unit })
 function readLd(file) {
+  if (fs.statSync(file).size > MAX_FILE) throw new Error('MoTeC file exceeds supported memory budget');
   const buf = fs.readFileSync(file);
   const list = readChannelList(buf);
   const ch = {};
+  let bytes = 0;
   for (const [key, names] of Object.entries(SIGNALS)) {
     const c = find(list, names);
     if (!c) continue;
+    bytes += c.n * 8;
+    if (bytes > 384 * 1024 * 1024) throw new Error('MoTeC exceeds supported telemetry sample budget');
     const values = readValues(buf, c);
     if (values) ch[key] = { values, freq: c.freq, unit: c.unit };
   }
@@ -133,6 +144,7 @@ function readLd(file) {
 
 // Быстрое описание для библиотеки: тот же файл, но по каналам, которые нужны для числа кругов и длительности
 function readLdInfo(file) {
+  if (fs.statSync(file).size > MAX_FILE) throw new Error('MoTeC file exceeds supported memory budget');
   const buf = fs.readFileSync(file);
   const list = readChannelList(buf);
   const head = readHeader(buf);

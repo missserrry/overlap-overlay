@@ -1,68 +1,57 @@
-// Модель Rejoin: сколько секунд до машин, которые догоняют вас сзади.
-// Нужна, когда вы стоите (развернуло, вынесло): видно, можно ли выезжать на трассу.
-// Скорость соперника берём из его реального движения (сглаженно), пока данных нет — из темпа его класса.
-
-const { trackLengthM } = require('./common');
-
-const MAX_BEHIND = 30;   // с: дальше не показываем
-const MIN_SPEED = 2;     // м/с: чтобы стоящая сзади машина не давала «бесконечность»
-const MAX_CARS = 3;
-
-let speeds = new Map();  // carIdx -> { pct, t, v, n }
-let speedsKey = '';
-
-function trackSpeeds(race, len, now) {
-  const key = `${race.kind}|${race.refIdx}|${Math.round(len)}`;
-  if (key !== speedsKey) { speeds = new Map(); speedsKey = key; }
-  for (const c of race.cars) {
-    if (!c.inWorld) { speeds.delete(c.carIdx); continue; }
-    const s = speeds.get(c.carIdx);
-    if (!s) { speeds.set(c.carIdx, { pct: c.lapDistPct, t: now, v: 0, n: 0 }); continue; }
-    const dt = (now - s.t) / 1000;
-    if (dt < 0.05) continue; // тик тот же или слишком частый
-    let d = c.lapDistPct - s.pct;
-    if (d < -0.5) d += 1;
-    s.pct = c.lapDistPct; s.t = now;
-    if (d < 0 || d > 0.05) { s.n = 0; continue; } // сброс машины в боксы/назад — измерения недействительны
-    const inst = (d * len) / dt;
-    s.v = s.n ? s.v + (inst - s.v) * 0.25 : inst;
-    s.n++;
+// Rejoin forecasts arrival at the player's projected track location. A
+// qualitative native side report is independently occupied, not a time gap.
+const {trackLengthM}=require('./common');
+const {ProgressTracker,lapPace}=require('./progress');
+const {ownContext,sideOccupancy,field,projection,measuredSpeed,usablePace}=require('./proximity');
+const MAX_BEHIND=30,MAX_CARS=3;
+const fallback=new ProgressTracker();
+function buildRejoin(race){
+  const own=ownContext(race),v=own.vars,len=trackLengthM(race),side=sideOccupancy(own);
+  if(!own.live||race.kind==='race'&&!(v.SessionState>=4)){fallback.reset();return{active:false};}
+  const occupied=side.sideState==='occupied';
+  const speed=Number.isFinite(v.Speed)&&v.Speed>=0?v.Speed*3.6:null;
+  const onTrack=own.pit!==true&&own.surface!==1;
+  const base={active:true,available:true,close:occupied,...side,speed,onTrack,cars:[],uncertain:true,longitudinalUncertain:true};
+  if(own.pit===true||own.surface===1||!own.rejoinRoute||own.p==null||!(len>0))return base;
+  let entries=race.cars||[],ref=own.ref;
+  if(!race.progressTracker&&Number.isFinite(v.SessionTime)){
+    entries=entries.map(c=>c.carIdx===own.player?{...c,lapDistPct:own.p,inWorld:true,positionKnown:true,trackSurface:own.surface,onPitRoad:own.pit,pitKnown:true}:{...c});
+    fallback.update({source:own.source,vars:v,session:{WeekendInfo:{SubSessionID:race.fuelSessionKey,TrackName:race.trackKey,TrackLength:race.trackLength}}},entries);
+    ref=entries.find(c=>c.carIdx===own.player)||ref;
   }
-}
-
-function buildRejoin(race, now = Date.now()) {
-  const v = race.vars || {};
-  const ref = race.ref;
-  const len = trackLengthM(race);
-  if (!ref || !ref.inWorld || ref.carIdx !== v.PlayerCarIdx || !len) return { active: false };
-
-  trackSpeeds(race, len, now);
-
-  const cars = [];
-  let close = false;
-  for (const c of race.cars) {
-    if (c === ref || !c.inWorld || c.onPitRoad) continue;
-    let d = ref.lapDistPct - c.lapDistPct;   // сколько трассы между ним и вами (он сзади — положительно)
-    if (d < 0) d += 1;
-    const dist = d * len;
-    if (dist < 1) { close = true; continue; } // продольный интервал меньше метра
-    const s = speeds.get(c.carIdx);
-    if (s && s.n > 3 && s.v < 0.5) continue;
-    const pace = len / (c.classEstLap || c.bestLap || c.lastLap || 100);
-    const speed = Math.max(s && s.n > 3 ? s.v : pace, MIN_SPEED);
-    const time = dist / speed;
-    if (time > MAX_BEHIND) continue;
-    cars.push({ number: c.number, name: c.name, color: c.classColor, dist: Math.round(dist), time, speed: Math.round(speed * 3.6) });
+  // A true zero physical velocity is zero longitudinal velocity. A positive
+  // raw Speed has no direction, so a warm signed track slope is preferred.
+  const measured=Math.abs(ref.lapDistPct-own.p)<=1e-8?measuredSpeed(ref.trackSpeed):null;
+  const ownV=speed===0?0:measured??(speed!=null&&v.Gear!==-1?speed/3.6:null);
+  const ownMeasured=own.route&&(measured!=null||speed===0);
+  const f=field({...race,cars:entries},own);let close=occupied,longitudinalUncertain=f.uncertain||ownV==null||!own.route;
+  const sideCount=(side.sideSignal.left??0)+(side.sideSignal.right??0);
+  const observedSideCandidates=sideCount?f.cars.filter(c=>{const x=projection(race,own,c);return x&&Number.isFinite(x.distanceM)&&Math.abs(x.distanceM)<=9;}).length:0;
+  if(sideCount&&(observedSideCandidates<sideCount||f.uncertain))return {...base,uncertain:true};
+  const cars=[];
+  for(const c of f.cars){
+    const x=projection(race,own,c);if(!x||!Number.isFinite(x.distanceM)){longitudinalUncertain=true;continue;}
+    const d=x.distanceM;
+    if(sideCount&&Math.abs(d)<=9)continue; // native occupied, identity/position not known
+    if(Math.abs(d)<1){close=true;continue;}
+    const actual=measuredSpeed(c.trackSpeed);
+    if(d>=0){if(actual==null||actual<0)longitudinalUncertain=true;continue;}
+    const pace=usablePace(lapPace(c),len),rivalV=actual??(pace==null?null:len/pace);
+    if(rivalV==null||ownV==null){longitudinalUncertain=true;continue;}
+    const method=actual==null?'lap-pace':!own.route?'off-track-projection':!ownMeasured?'speed-magnitude':'closing-rate';
+    const reliable=method==='closing-rate';
+    const closing=rivalV-ownV;
+    if(!reliable)longitudinalUncertain=true; // class pace cannot certify non-approach
+    if(closing<=1e-6)continue;
+    const time=-d/closing;
+    if(!Number.isFinite(time)||time>MAX_BEHIND)continue;
+    cars.push({number:c.number,name:c.name,color:c.classColor,dist:Math.round(-d),distanceM:-d,time,speed:rivalV*3.6,
+      estimated:true,method,rateMeasured:reliable});
   }
-  cars.sort((a, b) => a.time - b.time);
-
-  return {
-    active: true,
-    close,
-    speed: Number.isFinite(v.Speed) ? v.Speed * 3.6 : 0,     // км/ч
-    onTrack: !!v.IsOnTrack && !ref.onPitRoad,
-    cars: cars.slice(0, MAX_CARS),
-  };
+  cars.sort((a,b)=>a.time-b.time);
+  const selected=cars.slice(0,MAX_CARS),firstMeasured=cars.find(c=>c.rateMeasured);
+  if(firstMeasured&&!selected.includes(firstMeasured)){selected[selected.length-1]=firstMeasured;selected.sort((a,b)=>a.time-b.time);}
+  const uncertain=longitudinalUncertain||side.sideState==='unknown'||side.sideState==='unsupported';
+  return{...base,close,uncertain,longitudinalUncertain,cars:selected};
 }
-
-module.exports = { buildRejoin };
+module.exports={buildRejoin};

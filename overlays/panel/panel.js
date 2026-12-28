@@ -9,31 +9,44 @@ const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 const icon = (name, cls = '') => `<i class="ico ${cls}" style="--i:url(/vendor/icons/${name}.svg)"></i>`;
 const sw = (attrs, on) => `<label class="sw"><input type="checkbox" ${attrs} ${on ? 'checked' : ''}><i></i></label>`;
+const statusLabel = (full, compact) => `<span class="status-full">${esc(full)}</span><span class="status-compact" aria-hidden="true">${esc(compact)}</span>`;
+const rowSelect = (attr, id, label, selected) => `<button type="button" class="row-select" data-${attr}="${esc(id)}" aria-pressed="${!!selected}"><span class="name">${esc(label)}</span></button>`;
+// Preserve keyboard focus only if this exact list replaced its focused row.
+function replaceRows(box, html) {
+  const active = document.activeElement;
+  const selector = active?.matches?.('button.row-select') && box.contains(active) ?
+    ['data-ov','data-pal-scope','data-layout'].find(k => active.hasAttribute(k)) : null;
+  const value = selector ? active.getAttribute(selector) : null;
+  box.innerHTML = html;
+  if (selector && !active.isConnected && (document.activeElement === document.body || document.activeElement === document.documentElement)) {
+    const next = [...box.querySelectorAll('button.row-select')].find(b => b.getAttribute(selector) === value);
+    next?.focus({preventScroll:true});
+  }
+}
 
 const TITLES = { overlays: 'Оверлеи', layouts: 'Раскладки', palette: 'Палитра', training: 'Тренировка', game: 'Игра', liveries: 'Ливреи', setups: 'Сетапы', settings: 'Настройки' };
 const VAR_LABELS = { base: 'Основной набор', practice: 'Практика', qualify: 'Квалификация', race: 'Гонка', spotting: 'Споттинг' };
 const SESSION_LABELS = { practice: 'Практика', qualify: 'Квалификация', race: 'Гонка' };
 const CAT_LABELS = { sportscar: 'Sports car', formulacar: 'Formula', oval: 'Oval', dirtroad: 'Dirt road', dirtoval: 'Dirt oval' };
 // Оверлеи по назначению: так проще найти нужный (в группе не больше пяти)
-const OV_GROUPS = [['Таблицы', ['relative', 'standings']], ['Пилотирование', ['dash', 'pedals', 'abs', 'laps', 'sectors', 'fuel', 'pitlimit']], ['Безопасность', ['radar', 'radarbars', 'traffic', 'rejoin', 'sr']], ['Окружение', ['weather', 'forecast', 'digiflag']]];
+const OV_GROUPS = [['Таблицы', ['relative', 'standings']], ['Пилотирование', ['dash', 'pedals', 'abs', 'laps', 'sectors', 'fuel', 'pitlimit']], ['Безопасность', ['radar', 'radarbars', 'traffic', 'rejoin']], ['Окружение', ['weather', 'forecast', 'digiflag']]];
 const TYPE_INFO = {
-  relative: 'Машины рядом с вами на трассе и отрыв до них.',
+  relative: "Машины рядом по трассе: измеренный интервал прохождения одной точки в секундах, ≈ — оценка, — — нет данных. Дистанция в метрах доступна отдельно в подсказке.",
   standings: 'Таблица по классам: позиции, отрыв, лучший круг.',
   digiflag: 'Светодиодная панель флагов: зелёный, жёлтый, SC, синий, белый, красный, клетчатый, чёрный и другие. Мигает, как настоящие.',
   dash: 'Передача в кольце, точки-лампы оборотов, скорость, график и столбики педалей и нижняя плашка. Все блоки настраиваются.',
   pedals: 'Столбики сцепления, тормоза и газа отдельным окном: растяните окно — столбики и цифры вырастут вместе с ним. Пока Pedals включён, в Dash столбиков нет и он становится короче.',
   abs: 'Лампа ABS: загорается, когда ABS начинает работать, и гаснет вскоре после того, как отпустил колёса. Когда ABS не работает — тусклая или спрятана. Растяните окно — лампа вырастет вместе с ним.',
   sectors: 'Полоса секторов: каждый сектор заполняется по мере проезда и показывает дельту к эталону. До 5 секторов на экране, остальные прокручиваются.',
-  traffic: 'Мультикласс: тонкая плашка с ближайшей машиной быстрого класса сзади и медленного впереди и секундами до встречи. Появляется, только когда есть кого ждать.',
-  pitlimit: 'Скорость в питлейне: появляется на въезде в питлейн. Зелёный — лимитер включён или скорость в норме, красный — лимитер выключен и скорость выше лимита. После линии выезда — «Можно ехать».',
-  fuel: 'Расчёт топлива: сколько осталось, расход на круг и сколько долить, чтобы доехать до финиша с запасом. Цвет подсказывает, хватает ли топлива.',
-  rejoin: 'Помощник выезда: когда вы стоите на трассе, показывает, через сколько секунд вас догонит машина сзади, и подсвечивает, можно ли выезжать.',
+  traffic: "Мультикласс: прогноз ближайшего по времени сближения с машиной другого класса сзади или впереди. ≈ — оценка в секундах, не текущий интервал.",
+  pitlimit: 'Скорость в питлейне: красный предупреждает о превышении даже с включённым лимитером. Скорость сравнивается с лимитом с учётом допуска; нет данных — нет оценки. После линии выезда — «Можно ехать».',
+  fuel: 'Остаток, расход и прогноз до финиша. Резерв — отдельная цель, а не нехватка топлива.',
+  rejoin: "Помощник выезда: прогноз времени до сближения с машиной сзади; нет измерения — нет подтверждения безопасного выезда. Исходя из движения игрока и соперника.",
   laps: 'Круги: время текущего круга, предикт с дельтой, лучший и прошлый круги, лучший круг лидера класса. Каждый блок включается отдельно.',
-  radar: 'Радар вокруг вашей машины: кто рядом по бортам, кто близко спереди и сзади. Цвет и размер меняются с расстоянием.',
-  radarbars: 'Радар полосами: две тонкие вертикальные полосы по краям, без цифр. Полоса — корпус машины соперника: низ — корма, верх — нос, закрашена та часть кузова, что сейчас рядом с вами. Догоняет — заливается сверху, поравнялась — вся, проехала — уходит и пропадает. Окно растягивается по высоте и ширине, толщину и цвет можно менять.',
-  forecast: 'Прогноз погоды из описания сессии iRacing: через сколько минут ожидается дождь и с каким шансом, полоса ячеек вперёд с небом, шансом и температурой. Есть не во всех сессиях: при погоде Static и Realistic прогноза нет, и оверлей скажет об этом.',
-  sr: 'Оценка Safety Rating по ходу сессии: SR сейчас, изменение и сколько чистых поворотов нужно, чтобы выйти в ноль. iRacing формулу не публикует, это оценка по открытой модели Nishizumi-SR (MIT), обычно с точностью до ±0.05.',
-  weather: 'Температура трассы, её состояние, осадки и ветер с компасом, который вращается вместе с машиной.',
+  radar: 'Радар: приблизительный продольный зазор впереди/сзади и достоверный боковой сигнал споттера iRacing без боковых метров. Можно показывать всегда или только при сближении.',
+  radarbars: 'Два края окна показывают число машин слева и справа по сигналу споттера iRacing. Полоса — отдельная машина рядом, не измерение перекрытия кузова. Отключённый или неизвестный споттер не означает, что рядом свободно. Толщину, основу и цвет можно менять.',
+  forecast: 'Прогноз вероятности осадков из явно доступных данных iRacing. Текущие осадки на старте/финише, состояние трассы и разрешение маршала на дождевые шины показываются отдельно. Если формат прогноза или время не подтверждены, прогноз не выдумывается; вероятность не гарантирует дождь.',
+  weather: 'Температура, оценка влажности трассы, осадки у стартовой/финишной черты и ветер. Неизвестные данные не заменяются нулём.',
   braketrace: 'График по дистанции круга: сверху тормоз, снизу руль. Кривая эталона нарисована заранее и залита цветом — вам нужно повторить её, как прописи: ваш след рисуется белой линией поверх. Окно показывает 100 м позади и 300 м впереди, серая полоса — зона торможения эталона. Масштаб руля — по самому большому углу эталона.',
   brakezone: 'Подсказка по эталонному кругу: сколько метров до ближайшей точки торможения («3-2-1» — отметки на 300, 200 и 100 м), скорость эталона на входе и в апексе против вашей. После каждого поворота — где вы начали тормозить (раньше или позже эталона) и на сколько отличались скорости на входе и в апексе.',
 };
@@ -62,14 +75,15 @@ function save(k, v) { try { localStorage.setItem(k, v); } catch { /* не кри
 // ---------- состояние ----------
 
 function setState(s) {
-  if (document.activeElement?.matches?.('input[type=range], input[type=text], input[type=number], input[type=color]')) {
+  if (document.activeElement?.matches?.('input[type=range], input[type=text], input[type=number], input[type=color], select[data-su-car]')) {
     pending = s;
     // цвет тянут пальцем: поля не пересоздаём, но превью обновляем сразу
     if (view === 'palette' && mounted === 'palette') { S = s; renderPalPreview(); }
     else if (inOv() && mounted === view) {
       S = s;
       const cur = currentSet().list.find((x) => x.id === selOv);
-      if (cur) $('pv')?.contentWindow?.postMessage({ svoyPalette: pvPalette(cur.type) }, location.origin);
+      if (cur && lastPreviewDesign!==widgetDesign()) renderPreview(cur);
+      else if (cur) $('pv')?.contentWindow?.postMessage({ svoyPalette: pvPalette(cur.type), svoyDesign:widgetDesign() }, location.origin);
     }
     return;
   }
@@ -106,7 +120,10 @@ function currentSet() {
 // Выбранная игра: в LMU работает только часть оверлеев, а ливреи Trading Paints — только в iRacing
 const game = () => (S.games[S.cfg.game] ? S.cfg.game : 'iracing');
 const gameName = () => S.games[game()].name;
-const gameAllows = (type) => { const t = S.games[game()].types; return !t || t.includes(type); };
+const gameAllows = (type) => { const t = S.games[game()].types; return Object.hasOwn(S.types,type) && (!t || t.includes(type)); };
+const widgetDesign = () => S?.cfg?.widgetDesign === 'redesign' ? 'redesign' : 'classic';
+const sendPreviewDesign = pv => pv?.contentWindow?.postMessage({svoyDesign:widgetDesign()},location.origin);
+const keepPreviewDesign = pv => pv?.addEventListener('load', () => sendPreviewDesign(pv), {once:true});
 
 function render() {
   const lmu = game() === 'lmu';
@@ -148,13 +165,16 @@ function renderStatus() {
   else if (sim.source === 'demo') text = 'iRacing не в сессии · демо';
   else { dot = 'bad'; text = 'iRacing не запущен'; }
   const editing = !S.cfg.locked;
-  // связь — просто текст с точкой; видимость — действие; режим окон — сегментированный переключатель
+  const gameShort = game() === 'lmu' ? 'LMU' : 'iRacing';
+  const compact = gameShort + ' · ' + (dot === 'live' ? 'в сессии' : sim.source === 'demo' ? 'демо' : 'нет связи');
+  const visibility = S.cfg.hiddenAll ? 'Показать оверлеи' : 'Скрыть оверлеи';
+  // Full accessible meaning is retained even when the narrow window abbreviates the text.
   $('status').innerHTML = `
-    <span class="conn"><span class="dot ${dot}"></span>${esc(text)}</span>
-    <button class="btn quiet" data-app-toggle="hiddenAll" title="Ctrl+Shift+H">${icon('eye', 'sm')}${S.cfg.hiddenAll ? 'Показать оверлеи' : 'Скрыть оверлеи'}</button>
+    <span class="conn" title="${esc(text)}" aria-label="${esc(text)}"><span class="dot ${dot}" aria-hidden="true"></span>${statusLabel(text, compact)}</span>
+    <button type="button" class="btn quiet" data-app-toggle="hiddenAll" aria-label="${esc(visibility)}" title="${esc(visibility)} (Ctrl+Shift+H)">${icon('eye', 'sm')}${statusLabel(visibility,S.cfg.hiddenAll ? 'Показать' : 'Скрыть')}</button>
     <span class="mode" role="group" aria-label="Режим окон оверлеев" title="Ctrl+Shift+L">
-      <button class="${editing ? '' : 'on'}" data-mode="lock">${icon('lock', 'sm')}Закреплены</button>
-      <button class="${editing ? 'on' : ''}" data-mode="edit">${icon('move', 'sm')}Редактирование</button>
+      <button type="button" class="${editing ? '' : 'on'}" data-mode="lock" aria-pressed="${!editing}" aria-label="Закрепить окна оверлеев" title="Закрепить окна оверлеев">${icon('lock', 'sm')}${statusLabel('Закреплены','Закреплены')}</button>
+      <button type="button" class="${editing ? 'on' : ''}" data-mode="edit" aria-pressed="${editing}" aria-label="Редактировать окна оверлеев" title="Редактировать окна оверлеев">${icon('move', 'sm')}${statusLabel('Редактирование','Правка')}</button>
     </span>`;
 }
 
@@ -175,7 +195,7 @@ function syncTrainingSelection() {
 
 const inOv = () => view === 'overlays' || view === 'training';
 const curLayoutId = () => (view === 'training' ? 'training' : sel.layoutId);
-const fmtLap = (s) => { const m = Math.floor(s / 60); return `${m}:${(s - m * 60).toFixed(3).padStart(6, '0')}`; };
+const fmtLap = (s) => { if (!Number.isFinite(s) || s < 0) return '—'; const ms = Math.round(s * 1000), m = Math.floor(ms / 60000); return `${m}:${((ms % 60000) / 1000).toFixed(3).padStart(6, '0')}`; };
 
 function trainingBlock() {
   const t = S.cfg.training, tr = S.trainingRef || {}, ref = t.ref;
@@ -196,7 +216,7 @@ function trainingBlock() {
   return `<div class="group tr-box">
     <div class="label"><span>Тренировка</span></div>
     <div class="row tr-mode" title="Пока включено, оверлеи этого раздела показываются вместе с оверлеями текущей раскладки"><span class="name">Режим</span>${sw('data-training-on aria-label="Режим тренировки"', t.enabled)}</div>
-    <p class="tr-note">${t.enabled ? 'Основные оверлеи скрыты. Для практики; в гонке выключите.' : 'Выключено: работают обычные раскладки.'}</p>
+    <p class="tr-note">${t.enabled ? 'Оверлеи тренировки добавлены к текущей раскладке. Для практики; перед гонкой выключите.' : 'Выключено: работают обычные раскладки.'}</p>
     <div class="sublabel">Эталон</div>
     <div class="dz tr-dz" id="trDrop" tabindex="0">${body}</div>
     ${tr.error ? `<div class="tr-err">${esc(tr.error)}</div>` : ''}
@@ -228,7 +248,7 @@ function renderOverlays() {
 
   // список: все оверлеи набора по группам, у каждого переключатель «показывать» (добавлять и удалять нечего)
   const varNote = variation !== 'base' ? `, ${VAR_LABELS[variation].toLowerCase()}` : '';
-  $('ovList').innerHTML = `
+  replaceRows($('ovList'), `
     ${training ? trainingBlock() : ''}
     ${S.visibilityHint ? `<p class="hint" style="margin:0 0 10px">${esc(S.visibilityHint)}</p>` : ''}
     <div class="group">
@@ -237,12 +257,12 @@ function renderOverlays() {
         const items = list.filter((x) => types.includes(x.type));
         return items.length ? `<div class="sublabel">${gt}</div>${items.map((x) => `
         <div class="row ${x.id === selOv ? 'on' : ''} ${x.enabled ? '' : 'muted'}" data-ov="${x.id}" title="${x.enabled ? 'Показывается' : 'Скрыт — включите переключатель'}">
-          <span class="name">${esc(x.name)}</span>
-          ${sw(`data-ov-enabled="${x.id}" aria-label="Показывать ${esc(x.name)}"`, x.enabled)}
+          ${rowSelect('ov',x.id,x.name,x.id === selOv)}
+          ${sw(`data-ov-enabled="${esc(x.id)}" aria-label="Показывать ${esc(x.name)}"`, x.enabled)}
         </div>`).join('')}` : '';
       }).join('') : '<div class="empty-list">Пока пусто.</div>'}
     </div>
-`;
+`);
   const placeInd = () => moveIndicator($('listInd'), document.querySelector(`#ovList .row[data-ov="${selOv}"]`), 34);
   placeInd();
   requestAnimationFrame(placeInd);
@@ -262,7 +282,7 @@ function tableView(o) {
         <p class="hint" style="margin-top:8px">Порядок меняется перетаскиванием. В узком окне лишние колонки уходят сами.</p>
       </div>
       ${o.type === 'relative' ? relBlock(o) : ''}
-      ${o.type === 'standings' ? `<div class="block"><label>Минимум пилотов под вами <input class="field" type="number" min="0" step="1" data-standings="min" value="${o.standings?.min ?? 3}"></label><label>Максимум пилотов под вами (пусто — авто) <input class="field" type="number" min="0" step="1" data-standings="max" value="${o.standings?.max ?? ''}"></label></div>` : ''}
+      ${o.type === 'standings' ? `<div class="block"><label><input type="checkbox" data-status-badges ${o.statusBadges !== false ? 'checked' : ''}> Статусы и круг выезда (OUT)</label><label>Минимум пилотов под вами <input class="field" type="number" min="0" step="1" data-standings="min" value="${o.standings?.min ?? 3}"></label><label>Максимум пилотов под вами (пусто — авто) <input class="field" type="number" min="0" step="1" data-standings="max" value="${o.standings?.max ?? ''}"></label></div>` : ''}
       ${hfBlock(o, 'header')}
       ${hfBlock(o, 'footer')}
       ${sizesBlock(o)}`;
@@ -311,7 +331,7 @@ function hfBlock(o, zone, title = HF_TITLES[zone]) {
 
 // Настройки по схеме из главного процесса (Dash, Sectors): группы раскрываются, элементы — переключатель, ползунок, выбор.
 // Каждый элемент помнит, в каком поле оверлея лежит (data-cfg) и под каким ключом (data-k).
-const cfgOpen = { 'dash:Что показывать': true, 'sectors:Секторы': true, 'laps:Что показывать': true, 'rejoin:Когда показывать': true, 'fuel:Расчёт': true, 'traffic:Что показывать': true, 'pitlimit:Поведение': true, 'sr:Что показывать': true, 'forecast:Что показывать': true, 'radarbars:Вид': true, 'colors:Основные': true };
+const cfgOpen = { 'dash:Что показывать': true, 'sectors:Секторы': true, 'laps:Что показывать': true, 'rejoin:Когда показывать': true, 'fuel:Расчёт': true, 'traffic:Что показывать': true, 'pitlimit:Поведение': true, 'forecast:Что показывать': true, 'radarbars:Вид': true, 'colors:Основные': true };
 function schemaBlock(o, field, schema) {
   const v = o[field] || {};
   const ctl = (it) => {
@@ -378,22 +398,37 @@ function colorsBlock(o) {
 }
 
 const pitlimitBlock = (o) => schemaBlock(o, 'pitlimit', S.pitlimitSchema);
-const srBlock = (o) => schemaBlock(o, 'sr', S.srSchema);
 const forecastBlock = (o) => schemaBlock(o, 'forecast', S.forecastSchema);
 const radarbarsBlock = (o) => schemaBlock(o, 'radarbars', S.radarbarsSchema);
 
 // Radar: дальность, прозрачность без машин, цифры и цвет класса
+function radarOf(o) {
+  return {range:o.radarRange ?? 15,idle:o.radarIdle ?? .35,dist:o.radarDist !== false,cls:!!o.radarClass,mode:o.radarMode === 'near'?'near':'always',
+    opacity:o.radarOpacity ?? 1,near:o.radarNear ?? 2,hideDelay:o.radarHideDelay ?? 1};
+}
+function radarQuery(o) {
+  const r=radarOf(o);
+  return new URLSearchParams({...r,dist:r.dist?'1':'0',cls:r.cls?'1':'0'}).toString();
+}
 function radarBlock(o) {
-  const range = Math.round(o.radarRange ?? 15), idle = Math.round((o.radarIdle ?? 0.35) * 100);
+  const r=radarOf(o), range=Math.round(r.range), idle=Math.round(r.idle*100), opacity=Math.round(r.opacity*100);
+  const slider=(k,label,value,min,max,step,suffix)=>`<div class="sub-label" style="margin-top:16px">${label}</div><div class="slider"><input class="range" type="range" min="${min}" max="${max}" step="${step}" value="${value}" data-ov-range="${k}" aria-label="${label}"><output>${value}${suffix}</output></div>`;
   return `<div class="block">
     <div class="label">Радар</div>
-    <div class="sub-label">Дальность</div>
-    <div class="slider"><input class="range" type="range" min="8" max="40" step="1" value="${range}" data-ov-range="radarRange" aria-label="Дальность"><output>${range} м</output></div>
-    <div class="sub-label" style="margin-top:16px">Прозрачность, когда рядом никого</div>
-    <div class="slider"><input class="range" type="range" min="0" max="100" step="5" value="${idle}" data-ov-range="radarIdle" aria-label="Прозрачность без машин"><output>${idle}%</output></div>
-    <label class="toggle" style="margin-top:16px"><span>Расстояние цифрами</span>${sw('data-radar-dist', o.radarDist !== false)}</label>
-    <label class="toggle" style="margin-top:12px"><span>Цвет класса вместо красного</span>${sw('data-radar-cls', !!o.radarClass)}</label>
-    <p class="hint" style="margin-top:10px">Квадратное окно: вписывается по меньшей стороне. Боковые машины определяет споттер iRacing, дуги — расстояние по трассе.</p>
+    <div class="sub-label">Показывать</div>
+    <div class="seg" role="group" aria-label="Режим отображения радара">
+      <button type="button" class="${r.mode==='always'?'on':''}" data-radar-mode="always" aria-pressed="${r.mode==='always'}">Всегда</button>
+      <button type="button" class="${r.mode==='near'?'on':''}" data-radar-mode="near" aria-pressed="${r.mode==='near'}">При сближении</button>
+    </div>
+    ${slider('radarRange','Дальность',range,8,40,1,' м')}
+    ${slider('radarOpacity','Непрозрачность активного радара',opacity,10,100,5,'%')}
+    ${r.mode==='always'?slider('radarIdle','Непрозрачность без машин (доля активной)',idle,0,100,5,'%'):
+      slider('radarNear','Порог продольного зазора',Math.min(r.near,Math.min(20,range)),.5,Math.min(20,range),.5,' м') +
+      slider('radarHideDelay','Задержка скрытия',r.hideDelay,0,3,.5,' с')+
+      '<p class="hint">Показывается при достижении порога или сигнале споттера. Скрывается, когда зазор остаётся больше порога + 1 м в течение задержки. В предпросмотре и при редактировании радар всегда виден.</p>'}
+    <div class="toggle" style="margin-top:16px"><span>Зазор спереди/сзади (≈)</span>${sw('data-radar-dist aria-label="Показывать приблизительный продольный зазор спереди и сзади"', r.dist)}</div>
+    <div class="toggle" style="margin-top:12px"><span>Цвет класса спереди/сзади</span>${sw('data-radar-class aria-label="Цвет класса спереди и сзади"', r.cls)}</div>
+    <p class="hint" style="margin-top:10px">Впереди/сзади — приблизительный зазор вдоль трассы; iRacing сбоку — число машин по сигналу споттера, без измерения положения или перекрытия. Круговой радар доступен только в iRacing.</p>
   </div>`;
 }
 
@@ -437,14 +472,12 @@ function renderOverlaySettings(o, layout, variation) {
   const colsOn = cols.filter((c) => c.on).map((c) => c.id);
   const scaleParam = o.autoScale ? 'auto' : (o.scale ?? 1);
   const sc = Math.round((o.scale ?? 1) * 100);
-  const url = (o.type === 'brakezone' || o.type === 'braketrace')
+  const baseUrl = (o.type === 'brakezone' || o.type === 'braketrace')
     ? `${location.origin}/${o.type}/`
     : o.type === 'radarbars'
     ? `${location.origin}/radarbars/?radarbars=${encodeURIComponent(JSON.stringify(o.radarbars || {}))}`
     : o.type === 'forecast'
     ? `${location.origin}/forecast/?forecast=${encodeURIComponent(JSON.stringify(o.forecast || {}))}`
-    : o.type === 'sr'
-    ? `${location.origin}/sr/?sr=${encodeURIComponent(JSON.stringify(o.sr || {}))}`
     : o.type === 'traffic'
     ? `${location.origin}/traffic/?traffic=${encodeURIComponent(JSON.stringify(o.traffic || {}))}`
     : o.type === 'pitlimit'
@@ -464,16 +497,18 @@ function renderOverlaySettings(o, layout, variation) {
     : o.type === 'abs'
     ? `${location.origin}/abs/?abs=${encodeURIComponent(JSON.stringify(o.abs || {}))}`
     : o.type === 'radar'
-    ? `${location.origin}/radar/?range=${o.radarRange ?? 15}&idle=${o.radarIdle ?? 0.35}&dist=${o.radarDist !== false ? 1 : 0}&cls=${o.radarClass ? 1 : 0}`
+    ? `${location.origin}/radar/?${radarQuery(o)}`
     : o.type === 'digiflag'
     ? `${location.origin}/digiflag/?layout=${o.flagLayout || 'big'}&hide=${o.hideEmpty ? 1 : 0}`
     : o.type === 'weather'
     ? `${location.origin}/weather/?cards=${cardsOf(o)}&scale=${scaleParam}`
     : `${location.origin}/${o.type}/?cols=${colsOn.join(',')}&hdr=${hfOf(o, 'header')}&ftr=${hfOf(o, 'footer')}&scale=${scaleParam}${o.split != null ? `&split=${o.split.toFixed(3)}` : ''}`;
+  // New copied OBS addresses are explicitly pinned. Existing addresses without design= stay Classic.
+  const url = baseUrl + (baseUrl.includes('?') ? '&' : '?') + 'design=' + widgetDesign();
   const fresh = lastSettingsId !== o.id;
   lastSettingsId = o.id;
   const where = (key, label, on, tip = '') => `<button class="chip ${on ? 'on' : ''}" data-vis="${key}" aria-pressed="${on}" title="${tip}">${on ? icon('check') : ''}${label}</button>`;
-  const NOSCALE = ['digiflag', 'radar', 'sectors', 'laps', 'rejoin', 'fuel', 'pitlimit', 'traffic', 'sr', 'forecast', 'radarbars', 'pedals', 'abs', 'brakezone', 'braketrace'].includes(o.type);
+  const NOSCALE = ['digiflag', 'radar', 'sectors', 'laps', 'rejoin', 'fuel', 'pitlimit', 'traffic', 'forecast', 'radarbars', 'pedals', 'abs', 'brakezone', 'braketrace'].includes(o.type);
   const bWhere = `<div class="block">
         <div class="label">Где показывать</div>
         <div class="where">
@@ -519,7 +554,7 @@ function renderOverlaySettings(o, layout, variation) {
       </div>` : '';
   if (!OV_TABS.some(([k]) => k === ovTab)) ovTab = 'main';
   const pane = ovTab === 'main' ? bWhere + bScale + bBg + bSplit + bWin + bActions
-    : ovTab === 'view' ? (S.types?.[o.type]?.training ? trainingViewBlock(o) : o.type === 'radarbars' ? radarbarsBlock(o) : o.type === 'pedals' ? pedalsBlock(o) : o.type === 'abs' ? absBlock(o) : o.type === 'forecast' ? forecastBlock(o) : o.type === 'sr' ? srBlock(o) : o.type === 'traffic' ? trafficBlock(o) : o.type === 'pitlimit' ? pitlimitBlock(o) : o.type === 'fuel' ? fuelBlock(o) : o.type === 'rejoin' ? rejoinBlock(o) : o.type === 'laps' ? lapsBlock(o) : o.type === 'sectors' ? sectorsBlock(o) : o.type === 'dash' ? dashBlock(o) + hfBlock(o, 'footer', 'Нижняя плашка') : o.type === 'radar' ? radarBlock(o) : o.type === 'digiflag' ? flagBlock(o) : o.type === 'weather' ? cardsBlock(o) : tableView(o))
+    : ovTab === 'view' ? (S.types?.[o.type]?.training ? trainingViewBlock(o) : o.type === 'radarbars' ? radarbarsBlock(o) : o.type === 'pedals' ? pedalsBlock(o) : o.type === 'abs' ? absBlock(o) : o.type === 'forecast' ? forecastBlock(o) : o.type === 'traffic' ? trafficBlock(o) : o.type === 'pitlimit' ? pitlimitBlock(o) : o.type === 'fuel' ? fuelBlock(o) : o.type === 'rejoin' ? rejoinBlock(o) : o.type === 'laps' ? lapsBlock(o) : o.type === 'sectors' ? sectorsBlock(o) : o.type === 'dash' ? dashBlock(o) + hfBlock(o, 'footer', 'Нижняя плашка') : o.type === 'radar' ? radarBlock(o) : o.type === 'digiflag' ? flagBlock(o) : o.type === 'weather' ? cardsBlock(o) : tableView(o))
     : colorsBlock(o);
   box.innerHTML = `
     <div class="settings ${fresh ? 'fade' : ''}">
@@ -556,20 +591,23 @@ function setOvCollapsed(v) {
 const cardsOf = (o) => (o.cards || []).filter((c) => c.on).map((c) => c.id).join(',');
 const hfOf = (o, zone) => (o[zone] || []).filter((c) => c.on).map((c) => c.id).join(',');
 const colsOf = (o) => (o.columns || []).filter((c) => c.on).map((c) => c.id).join(',');
-let lastPreviewKey = null;
+let lastPreviewKey = null, lastPreviewDesign = null;
 let pvContent = null, pvOff = { x: 0, y: 0 };   // прямоугольник содержимого в окне оверлея (приходит из страницы)
 function renderPreview(o) {
   const stage = $('stage'), tag = $('sizeTag');
   if (!o) { stage.innerHTML = ''; tag.textContent = ''; $('statePill').innerHTML = ''; lastPreviewKey = null; return; }
   const key = `${o.id}|${o.type}`;
+  const design=widgetDesign();
+  if(design !== lastPreviewDesign) { lastPreviewDesign=design; pvContent=null; }
   if (key !== lastPreviewKey) {
-    stage.innerHTML = `<div class="frame-wrap"><iframe id="pv" title="Превью" src="/${o.type}/?bg=${o.bgOpacity ?? 0.8}&dash=${encodeURIComponent(JSON.stringify(dashCfg(o)))}&pedals=${encodeURIComponent(JSON.stringify(o.pedals || {}))}&abs=${encodeURIComponent(JSON.stringify(o.abs || {}))}&sectors=${encodeURIComponent(JSON.stringify(o.sectors || {}))}&sizes=${encodeURIComponent(JSON.stringify(o.sizes || {}))}&dec=${encodeURIComponent(JSON.stringify(o.decimals || {}))}&lic=${o.licMode || 'full'}&standings=${encodeURIComponent(JSON.stringify(o.standings || {}))}&rel=${encodeURIComponent(JSON.stringify(o.rel || {}))}&traffic=${encodeURIComponent(JSON.stringify(o.traffic || {}))}&palette=${palVarsFor(o.type)}&laps=${encodeURIComponent(JSON.stringify(o.laps || {}))}&rejoin=${encodeURIComponent(JSON.stringify(o.rejoin || {}))}&fuel=${encodeURIComponent(JSON.stringify(o.fuel || {}))}&pitlimit=${encodeURIComponent(JSON.stringify(o.pitlimit || {}))}&sr=${encodeURIComponent(JSON.stringify(o.sr || {}))}&forecast=${encodeURIComponent(JSON.stringify(o.forecast || {}))}&radarbars=${encodeURIComponent(JSON.stringify(o.radarbars || {}))}${o.type === 'rejoin' || o.type === 'pitlimit' || o.type === 'traffic' || o.type === 'sr' || o.type === 'forecast' || o.type === 'radarbars' || o.type === 'abs' || o.type === 'brakezone' || o.type === 'braketrace' ? '&force=1' : ''}&layout=${o.flagLayout || 'big'}&hide=${o.hideEmpty ? 1 : 0}&range=${o.radarRange ?? 15}&idle=${o.radarIdle ?? 0.35}&dist=${o.radarDist !== false ? 1 : 0}&cls=${o.radarClass ? 1 : 0}&cols=${colsOf(o)}&cards=${cardsOf(o)}&hdr=${hfOf(o, 'header')}&ftr=${hfOf(o, 'footer')}&scale=${o.autoScale ? 'auto' : (o.scale ?? 1)}${o.split != null ? `&split=${o.split}` : ''}"></iframe></div>`;
+    stage.innerHTML = `<div class="frame-wrap"><iframe id="pv" title="Превью" src="/${o.type}/?design=${design}&bg=${o.bgOpacity ?? 0.8}&dash=${encodeURIComponent(JSON.stringify(dashCfg(o)))}&pedals=${encodeURIComponent(JSON.stringify(o.pedals || {}))}&abs=${encodeURIComponent(JSON.stringify(o.abs || {}))}&sectors=${encodeURIComponent(JSON.stringify(o.sectors || {}))}&sizes=${encodeURIComponent(JSON.stringify(o.sizes || {}))}&dec=${encodeURIComponent(JSON.stringify(o.decimals || {}))}&lic=${o.licMode || 'full'}&standings=${encodeURIComponent(JSON.stringify({ ...o.standings, statusBadges: o.statusBadges !== false }))}&rel=${encodeURIComponent(JSON.stringify(o.rel || {}))}&traffic=${encodeURIComponent(JSON.stringify(o.traffic || {}))}&palette=${palVarsFor(o.type)}&laps=${encodeURIComponent(JSON.stringify(o.laps || {}))}&rejoin=${encodeURIComponent(JSON.stringify(o.rejoin || {}))}&fuel=${encodeURIComponent(JSON.stringify(o.fuel || {}))}&pitlimit=${encodeURIComponent(JSON.stringify(o.pitlimit || {}))}&forecast=${encodeURIComponent(JSON.stringify(o.forecast || {}))}&radarbars=${encodeURIComponent(JSON.stringify(o.radarbars || {}))}${o.type === 'rejoin' || o.type === 'pitlimit' || o.type === 'traffic' || o.type === 'forecast' || o.type === 'radarbars' || o.type === 'abs' || o.type === 'brakezone' || o.type === 'braketrace' ? '&force=1' : ''}&layout=${o.flagLayout || 'big'}&hide=${o.hideEmpty ? 1 : 0}&${radarQuery(o)}${o.type==='radar'?'&radarPreview=1':''}&cols=${colsOf(o)}&cards=${cardsOf(o)}&hdr=${hfOf(o, 'header')}&ftr=${hfOf(o, 'footer')}&scale=${o.autoScale ? 'auto' : (o.scale ?? 1)}${o.split != null ? `&split=${o.split}` : ''}"></iframe></div>`;
     lastPreviewKey = key; pvContent = null;
+    keepPreviewDesign($('pv'));
   } else {
     // фон меняем без перезагрузки: оверлей читает --bg
     const doc = $('pv')?.contentDocument;
     doc?.documentElement?.style.setProperty('--bg-a', o.bgOpacity ?? 0.8);
-    $('pv')?.contentWindow?.postMessage({ svoyDash: dashCfg(o), svoyPedals: o.pedals || {}, svoyAbs: o.abs || {}, svoySectors: o.sectors, svoyLaps: o.laps, svoyRejoin: o.rejoin, svoyFuel: o.fuel, svoyPit: o.pitlimit, svoySr: o.sr || {}, svoyForecast: o.forecast || {}, svoyRadarbars: o.radarbars || {}, svoySizes: o.sizes || {}, svoyDecimals: o.decimals || {}, svoyLicMode: o.licMode || 'full', svoyStandings: o.standings || {}, svoyRel: o.rel || {}, svoyTraffic: o.traffic || {}, svoyPalette: pvPalette(o.type), svoyFlag: { layout: o.flagLayout || 'big', hide: !!o.hideEmpty, range: o.radarRange ?? 15, idle: o.radarIdle ?? 0.35, dist: o.radarDist !== false, cls: !!o.radarClass }, svoyCards: cardsOf(o).split(',').filter(Boolean), svoyColumns: colsOf(o).split(',').filter(Boolean), svoyHdr: hfOf(o, 'header').split(',').filter(Boolean), svoyFtr: hfOf(o, 'footer').split(',').filter(Boolean), svoyScale: o.autoScale ? null : (o.scale ?? 1), svoySplit: o.split ?? null }, location.origin);
+    $('pv')?.contentWindow?.postMessage({ svoyDash: dashCfg(o), svoyPedals: o.pedals || {}, svoyAbs: o.abs || {}, svoySectors: o.sectors, svoyLaps: o.laps, svoyRejoin: o.rejoin, svoyFuel: o.fuel, svoyPit: o.pitlimit, svoyForecast: o.forecast || {}, svoyRadarbars: o.radarbars || {}, svoySizes: o.sizes || {}, svoyDecimals: o.decimals || {}, svoyLicMode: o.licMode || 'full', svoyStandings: { ...o.standings, statusBadges: o.statusBadges !== false }, svoyRel: o.rel || {}, svoyTraffic: o.traffic || {}, svoyPalette: pvPalette(o.type), svoyFlag: { layout: o.flagLayout || 'big', hide: !!o.hideEmpty, ...radarOf(o) }, svoyCards: cardsOf(o).split(',').filter(Boolean), svoyColumns: colsOf(o).split(',').filter(Boolean), svoyHdr: hfOf(o, 'header').split(',').filter(Boolean), svoyFtr: hfOf(o, 'footer').split(',').filter(Boolean), svoyScale: o.autoScale ? null : (o.scale ?? 1), svoySplit: o.split ?? null, svoyDesign:design }, location.origin);
   }
   const pv = $('pv'), wrap = pv.parentElement;
   const box = $('ovPreview').getBoundingClientRect();
@@ -817,7 +855,7 @@ function pvPalette(type) {
 }
 function pushPalette() {
   const type = view === 'palette' ? (palScope === 'all' ? palPrev : palScope) : currentSet().list.find((x) => x.id === selOv)?.type;
-  if (type && $('pv')) $('pv').contentWindow?.postMessage({ svoyPalette: pvPalette(type) }, location.origin);
+  if (type && $('pv')) $('pv').contentWindow?.postMessage({ svoyPalette: pvPalette(type), svoyDesign:widgetDesign() }, location.origin);
 }
 function setPalFocus(key) {
   if (palFocus === key) return;
@@ -847,7 +885,7 @@ function zoomPreview(box) {
   wrap.style.transform = `translate(${(sw / 2 - wrap.offsetLeft - cx * z).toFixed(1)}px, ${(sh / 2 - wrap.offsetTop - cy * z).toFixed(1)}px) scale(${z.toFixed(3)})`;
 }
 window.addEventListener('message', (e) => {
-  if (e.origin !== location.origin || !e.data?.svoyContent || e.source !== $('pv')?.contentWindow || !inOv()) return;
+  if (e.origin !== location.origin || !e.data?.svoyContent || e.data.svoyContentDesign!==widgetDesign() || e.source !== $('pv')?.contentWindow || !inOv()) return;
   pvContent = { ...e.data.svoyContent, key: lastPreviewKey };
   renderPreview(currentSet().list.find((x) => x.id === selOv));
 });
@@ -898,12 +936,12 @@ function renderPalette() {
   const types = Object.entries(S.types).filter(([t]) => gameAllows(t));
   const dotOf = (t) => (Object.keys(S.cfg.palette?.types?.[t] || {}).length ? '<i class="pal-dot" title="Своя палитра"></i>' : '');
 
-  $('palList').innerHTML = `
+  replaceRows($('palList'), `
     <div class="group">
       <div class="label">Палитра для</div>
-      <div class="row ${scope === 'all' ? 'on' : ''}" data-pal-scope="all"><span class="name">Все оверлеи</span></div>
-      ${OV_GROUPS.map(([gt, ids]) => `<div class="sublabel">${gt}</div>${ids.filter((t) => S.types[t]).map((t) => `<div class="row ${scope === t ? 'on' : ''}" data-pal-scope="${t}"><span class="name">${esc(S.types[t].title)}</span>${dotOf(t)}</div>`).join('')}`).join('')}
-    </div>`;
+      <div class="row ${scope === 'all' ? 'on' : ''}" data-pal-scope="all">${rowSelect('pal-scope','all','Все оверлеи',scope === 'all')}</div>
+      ${OV_GROUPS.map(([gt, ids]) => `<div class="sublabel">${gt}</div>${ids.filter((t) => S.types[t]).map((t) => `<div class="row ${scope === t ? 'on' : ''}" data-pal-scope="${t}">${rowSelect('pal-scope',t,S.types[t].title,scope === t)}${dotOf(t)}</div>`).join('')}`).join('')}
+    </div>`);
 
   const allTokens = S.paletteGroups.flatMap((g) => g.tokens);
   const quick = scope === 'all' ? ['primary', 'accent'].map((k) => allTokens.find((t) => t.key === k)) : [];
@@ -943,10 +981,11 @@ function renderPalPreview() {
   $('palTypes').innerHTML = palScope === 'all' ? `<span class="seg">${Object.entries(S.types).filter(([t]) => gameAllows(t)).map(([t, x]) => `<button class="${t === type ? 'on' : ''}" data-pal-prev="${t}">${esc(x.title)}</button>`).join('')}</span>` : '';
   const stage = $('palStage');
   if (palPreviewKey !== type) {
-    stage.innerHTML = `<div class="frame-wrap"><iframe id="pv" title="Превью" src="/${type}/?bg=0.8&scale=1&palette=${palVarsFor(type)}"></iframe></div>`;
+    stage.innerHTML = `<div class="frame-wrap"><iframe id="pv" title="Превью" src="/${type}/?design=${widgetDesign()}&bg=0.8&scale=1&palette=${palVarsFor(type)}${type==='radar'?'&radarPreview=1':''}"></iframe></div>`;
     palPreviewKey = type;
+    keepPreviewDesign($('pv'));
   } else {
-    $('pv')?.contentWindow?.postMessage({ svoyPalette: pvPalette(type) }, location.origin);
+    $('pv')?.contentWindow?.postMessage({ svoyPalette: pvPalette(type), svoyDesign:widgetDesign() }, location.origin);
   }
   const pv = $('pv'), wrap = pv.parentElement;
   const box = stage.parentElement.getBoundingClientRect();
@@ -995,15 +1034,15 @@ function renderLayouts() {
 
   const fresh = lastLayoutShown !== l.id;
   lastLayoutShown = l.id;
-  $('lyList').innerHTML = `
+  replaceRows($('lyList'), `
         <div class="group">
           <div class="label">Мои раскладки <button class="btn quiet" data-lact="layout.create" title="Новая раскладка" style="height:24px;padding:0 4px">${icon('plus', 'sm')}</button></div>
           ${S.cfg.layouts.map((x) => `
             <div class="row ${x.id === selLayout ? 'on' : ''}" data-layout="${x.id}">
-              <span class="name">${esc(x.name)}</span>
+              ${rowSelect('layout',x.id,x.name,x.id === selLayout)}
               ${x.id === S.active.layoutId ? '<span class="label" style="padding:0;letter-spacing:.04em">сейчас</span>' : ''}
             </div>`).join('')}
-        </div>`;
+        </div>`);
   $('lyDetail').innerHTML = `
       <div class="page ${fresh ? 'fade' : ''}"><div class="page-inner">
         <div class="settings" style="padding:0">
@@ -1028,7 +1067,7 @@ function renderLayouts() {
           <p class="hint" style="margin-top:12px">Если подходит несколько раскладок, побеждает самая точная: машина важнее категории, выбранная сессия важнее «всех».</p>
         </div>
         <div class="block toggle" style="padding-top:20px">
-          <span>Основная — когда ничего не подошло</span>${sw('data-default', l.isDefault)}
+          <span>Основная — когда ничего не подошло</span>${sw('data-default aria-label="Основная раскладка — когда ничего не подошло"', l.isDefault)}
         </div>
 
         <div class="block">
@@ -1055,9 +1094,9 @@ function renderLiveries() {
   const lv = S.liveries;
   if (!lv) { $('card').innerHTML = ''; return; }
   const s = lv.settings, st = lv.status;
-  const busy = st.state !== 'idle';
+  const busy = st.state === 'fetching' || st.state === 'downloading';
   const pct = st.total ? Math.round((st.done / st.total) * 100) : 0;
-  const stateText = { idle: 'Ожидание сессии', fetching: 'Запрос списка', downloading: `Загрузка ${st.done} из ${st.total}` }[st.state] || st.state;
+  const stateText = { idle: s.enabled ? 'Ожидание сессии' : 'Загрузка выключена', fetching: 'Запрос списка', downloading: `Обработано ${st.done} из ${st.total}`, error: 'Ошибка загрузки', paused: 'Загрузка приостановлена' }[st.state] || st.state;
   const oldLog = $('lvLog');
   const stick = !oldLog || oldLog.scrollTop + oldLog.clientHeight >= oldLog.scrollHeight - 8;
   const keepScroll = $('lvPage')?.scrollTop || 0;
@@ -1066,7 +1105,7 @@ function renderLiveries() {
   $('card').innerHTML = `
     <div class="page" id="lvPage"><div class="page-inner">
       <div class="toggle" style="margin-bottom:8px">
-        <span style="font-size:var(--fs-item);font-weight:600">Загружать ливреи Trading Paints</span>${sw('data-lv="enabled"', s.enabled)}
+        <span style="font-size:var(--fs-item);font-weight:600">Загружать ливреи Trading Paints</span>${sw('data-lv="enabled" aria-label="Загружать ливреи Trading Paints"', s.enabled)}
       </div>
       <p class="hint lead">Когда в сессии iRacing меняется состав, приложение спрашивает Trading Paints, какие у пилотов ливреи, качает их в Документы\\iRacing\\paint и сразу просит iRacing перерисовать машины. Настройка сохраняется между запусками.</p>
       ${lv.otherDownloader ? `<div class="warn"><span class="dot"></span><span>Сейчас запущен ${esc(lv.otherDownloader)}. Он качает в те же папки — закройте его или оставьте загрузку здесь выключенной.</span></div>` : ''}
@@ -1095,7 +1134,8 @@ function renderLiveries() {
             <button class="btn quiet" data-lv-act="liveries.openFolder">${icon('folder-open', 'sm')}Папка</button>
           </span>
         </div>
-        <div class="progress"><i style="width:${busy ? pct : 0}%"></i></div>
+        <div class="progress"><i style="width:${st.state === 'fetching' ? 0 : pct}%"></i></div>
+        <div class="stats"><span>Загружено <b>${st.success || 0}</b></span><span>Пропущено <b>${st.skipped || 0}</b></span><span>Ошибок <b>${st.failed || 0}</b></span></div>
         <div class="stats"><span>В учёте <b>${lv.skins}</b></span>${st.lastFetch ? `<span>Последний запрос <b>${new Date(st.lastFetch).toLocaleTimeString('ru-RU')}</b></span>` : ''}</div>
         <div class="log mono" id="lvLog" style="margin-top:16px">${lv.log.length
           ? lv.log.map((x) => `<div class="${x.level}"><span class="t">${esc(x.t.slice(11))}</span>${esc(x.msg)}</div>`).join('')
@@ -1116,6 +1156,16 @@ function renderSetups() {
   const st = S.setups;
   if (!st) { $('card').innerHTML = ''; return; }
   const r = st.last;
+  const pendingCount = st.pending.length, problem = r?.problems?.at(-1);
+  const skips = r?.groups?.reduce((sum,g) => sum + (g.skipped?.length || 0),0) || 0;
+  let feedback = '';
+  if (st.busy) feedback = '<div class="setup-feedback" data-state="busy" role="status">Анализирую файлы…</div>';
+  else if (pendingCount) feedback = `<div class="setup-feedback" data-state="pending" role="status"><span>Нужно подтвердить: ${pendingCount}</span><button type="button" class="btn quiet" data-su-jump="suPending">Выбрать машину</button></div>`;
+  else if (r) {
+    const cancelled = typeof problem === 'string' && problem.startsWith('Загрузка отменена');
+    const totals = r.total || {}, details = problem ? (cancelled ? 'Загрузка отменена' : 'Не удалось обработать все файлы') : (skips ? `Пропущено: ${skips}` : `Последняя загрузка: ${totals.setups || 0} сетапов · ${totals.laps || 0} кругов · ${totals.same || 0} уже было`);
+    feedback = `<div class="setup-feedback" data-state="${!cancelled && (problem || skips) ? 'error' : 'done'}" role="status"><span title="${esc(problem || details)}">${esc(details)}</span><button type="button" class="btn quiet" data-su-jump="suReport">К отчёту</button></div>`;
+  }
   const n = (x, one, few, many) => `${x} ${x % 10 === 1 && x % 100 !== 11 ? one : x % 10 >= 2 && x % 10 <= 4 && (x % 100 < 10 || x % 100 >= 20) ? few : many}`;
   const group = (g) => {
     const parts = [];
@@ -1144,11 +1194,11 @@ function renderSetups() {
         : `Не удалось понять по названию, для какой машины ${n(p.count, 'сетап', 'сетапа', 'сетапов')}. Выберите машину.`;
     return `<div class="su-g su-ask" data-su-id="${esc(p.id)}">
       <div class="su-h"><b>${esc(p.archive)}</b></div>
-      <div class="su-l">В архиве нет базовых кругов, по которым можно проверить машину. ${ask}</div>
+      <div class="su-l">${p.note ? esc(p.note) : 'Не удалось однозначно определить машину по базовым кругам.'} ${ask}</div>
       <div class="su-row">
         <select class="field" aria-label="Машина для ${esc(p.archive)}" data-su-car="${esc(p.id)}">${p.guess ? '' : '<option value="">— выберите машину —</option>'}${opts}</select>
-        <button class="btn primary" data-su-confirm="${esc(p.id)}">${p.guess ? 'Да, положить' : 'Положить'}</button>
-        <button class="btn quiet" data-su-skip="${esc(p.id)}">Пропустить</button>
+        <button class="btn primary" data-su-confirm="${esc(p.id)}" ${selected && !st.busy ? '' : 'disabled'}>${p.guess ? 'Да, положить' : 'Положить'}</button>
+        <button class="btn quiet" data-su-skip="${esc(p.id)}" ${st.busy ? 'disabled' : ''}>Пропустить</button>
       </div>
     </div>`;
   };
@@ -1158,15 +1208,16 @@ function renderSetups() {
         ${icon('wrench')}
         <div class="dz-t">Перетащите сюда архив с сетапами</div>
         <div class="dz-s">Архивы .zip, .7z и .rar, а также отдельные .sto и .blap или целая папка. Машину и трассу приложение определит само: по базовым кругам автоматически, по названию архива — с вашим подтверждением.</div>
-        <button class="btn primary" data-su-act="setups.pick" ${st.busy ? 'disabled' : ''}>${icon('upload', 'sm')}Выбрать файлы</button>
+        <button class="btn primary" data-su-act="setups.pick" ${st.busy || st.pending.length ? 'disabled' : ''}>${icon('upload', 'sm')}${st.busy ? 'Обрабатываю…' : 'Выбрать файлы'}</button>
+        ${feedback}
       </div>
       <p class="hint" style="margin-top:14px">Сетапы (.sto) попадают в Документы\\iRacing\\setups\\машина, базовые круги (.blap) — в Документы\\iRacing\\lapfiles\\трасса. Одинаковые файлы пропускаются, а файл с тем же именем, но другим содержимым не затирается.</p>
-      ${st.pending.length ? `<div class="block" style="margin-top:22px"><div class="label">Нужно подтверждение</div><div class="su-list">${st.pending.map(pend).join('')}</div></div>` : ''}
+      ${st.pending.length ? `<div class="block" id="suPending" tabindex="-1" style="margin-top:22px"><div class="label">Нужно подтверждение</div><div class="su-list">${st.pending.map(pend).join('')}</div></div>` : ''}
       ${r ? `<div class="sep" style="margin:22px 0"></div>
-        <div class="block">
+        <div class="block" id="suReport" tabindex="-1">
           <div class="label">Последняя загрузка
             <span style="display:flex;gap:4px">
-              ${st.canUndo ? `<button class="btn quiet" data-su-act="setups.undo">${icon('undo-2', 'sm')}Отменить</button>` : ''}
+              ${st.canUndo ? `<button class="btn quiet" data-su-act="setups.undo" ${st.busy ? 'disabled' : ''}>${icon('undo-2', 'sm')}Отменить загрузку</button>` : ''}
               <button class="btn quiet" data-su-act="setups.openFolder">${icon('folder-open', 'sm')}Папка сетапов</button>
             </span>
           </div>
@@ -1179,6 +1230,7 @@ function renderSetups() {
 
 // Файлы из проводника: обычный drop; путь к файлу даёт мост панели
 function dropSetups(files) {
+  if (S.setups?.busy || S.setups?.pending?.length) return;
   const paths = [...files].map((f) => bridge.pathFor(f)).filter(Boolean);
   if (paths.length) act({ type: 'setups.drop', paths });
 }
@@ -1210,22 +1262,42 @@ function renderSettings() {
     <div class="page fade"><div class="page-inner">
       ${updatesBlock()}
       <div class="block">
+        <div class="label">Внешний вид оверлеев</div>
+        <div class="kv">
+          <span>Дизайн всех оверлеев</span>
+          <select class="field" data-app="widgetDesign" aria-label="Дизайн всех оверлеев" style="max-width:280px">
+            ${[['classic','Classic — классический'],['redesign','Redesign — новый']].map(([v,t]) => `<option value="${v}" ${widgetDesign()===v?'selected':''}>${t}</option>`).join('')}
+          </select>
+        </div>
+        <p class="hint" style="margin-top:10px">Дизайн меняется сразу во всех окнах. Размеры, позиции, цвета и параметры остаются прежними. Новые адреса OBS открывают выбранный дизайн; старые без параметра design — Classic.</p>
+      </div>
+      <div class="sep"></div>
+      <div class="block">
         <div class="label">Данные</div>
         <div class="kv">
           <span>Демо-гонка</span>
-          <select class="field" data-app="demo" style="max-width:280px">
+          <select class="field" data-app="demo" aria-label="Демо-гонка" style="max-width:280px">
             ${[['auto', 'Пока iRacing не в сессии'], ['on', 'Всегда'], ['off', 'Никогда']].map(([v, t]) => `<option value="${v}" ${c.demo === v ? 'selected' : ''}>${t}</option>`).join('')}
           </select>
           <span>Автовыбор раскладки</span>
-          <span>${sw('data-app="autoSwitch"', c.autoSwitch)}</span>
+          <span>${sw('data-app="autoSwitch" aria-label="Автовыбор раскладки"', c.autoSwitch)}</span>
           <span>Показывать только когда игра в фокусе</span>
-          <span>${sw('data-app="onlyWhenFocused"', c.onlyWhenFocused !== false)}</span>
+          <span>${sw('data-app="onlyWhenFocused" aria-label="Показывать только когда игра в фокусе"', c.onlyWhenFocused !== false)}</span>
         </div>
         <details class="hf-details" data-cfg-details="obs:server" style="margin-top:14px" ${cfgOpen['obs:server'] ? 'open' : ''}>
           <summary><span class="hf-sum">Для OBS и браузера</span><span class="sum-n">адрес</span>${icon('chevron-down', 'sm')}</summary>
           <div class="kv" style="margin-top:10px"><span>Адрес</span><span class="mono">${esc(location.origin)}</span></div>
           <p class="hint" style="margin-top:10px">Этот адрес открывают оверлеи в окнах и OBS. Работает только на этом компьютере.</p>
         </details>
+      </div>
+      <div class="sep"></div>
+      <div class="block">
+        <div class="label">Экспериментальные функции</div>
+        <div class="kv">
+          <span>Заморозка прогресса в боксах</span>
+          <span>${sw('data-app="freezePitProgress" aria-label="Заморозка прогресса в боксах"', c.freezePitProgress === true)}</span>
+        </div>
+        <p class="hint" style="margin-top:10px">Удерживает гоночный прогресс остановившейся машины на питлейне. Влияет на позиции и гоночные отрывы; соперники могут её обгонять. При движении расчёт возвращается к телеметрии. По умолчанию выключено. События автоматически записываются в лог и отчёт.</p>
       </div>
       <div class="sep"></div>
       <div class="block">
@@ -1248,7 +1320,7 @@ function renderSettings() {
         </div>
         ${S.diag?.note ? `<p class="hint" style="margin-top:12px;color:var(--text)">${esc(S.diag.note)}</p>` : ''}
         <div class="kv" style="margin-top:16px">
-          <span>Подробные логи</span><span>${sw('data-diag-verbose', !!S.diag?.verbose)}</span>
+          <span>Подробные логи</span><span>${sw('data-diag-verbose aria-label="Подробные логи"', !!S.diag?.verbose)}</span>
           <span>Папка логов</span><span class="mono" style="word-break:break-all">${esc(S.diag?.dir || '')}</span>
         </div>
       </div>
@@ -1350,6 +1422,10 @@ document.addEventListener('click', (e) => {
     return;
   }
   if (d.flagLayout) return ovAction('overlay.update', { patch: { flagLayout: d.flagLayout } });
+  if (d.radarMode) {
+    $('pv')?.contentWindow?.postMessage({svoyFlag:{mode:d.radarMode}},location.origin);
+    return ovAction('overlay.update',{patch:{radarMode:d.radarMode}});
+  }
   if ('splitAuto' in d) return ovAction('overlay.update', { patch: { split: null } });
   if ('enableOv' in d) return ovAction('overlay.update', { patch: { enabled: true } });
 
@@ -1398,7 +1474,19 @@ document.addEventListener('click', (e) => {
   // Ливреи
   if (d.lvAct) return act({ type: d.lvAct });
   // Сетапы
-  if (d.suAct) return act({ type: d.suAct });
+  if (d.suJump) {
+    const dest = $(d.suJump);
+    if (dest) { dest.focus({preventScroll:true}); dest.scrollIntoView({block:'start'}); }
+    return;
+  }
+  if (d.suAct) {
+    if (d.suAct === 'setups.undo') {
+      const r = S.setups?.last;
+      const n = r?.createdCount ?? ((r?.total?.setups || 0) + (r?.total?.laps || 0));
+      if (!confirm(`Отменить последнюю загрузку (${n} новых файлов)? Будут удалены только созданные этой загрузкой файлы, которые не изменялись после импорта.`)) return;
+    }
+    return act({ type: d.suAct });
+  }
   if (d.suConfirm) {
     const car = document.querySelector(`[data-su-car="${d.suConfirm}"]`)?.value;
     return car ? act({ type: 'setups.confirm', id: d.suConfirm, car }) : undefined;
@@ -1420,8 +1508,12 @@ document.addEventListener('change', (e) => {
   if (d.cfg) return ovAction('overlay.update', { patch: { [d.cfg]: { [d.k]: t.checked } } });
   if (d.cfgSelect) return ovAction('overlay.update', { patch: { [d.cfgSelect]: { [d.k]: t.value } } });
   if ('diagVerbose' in d) return act({ type: 'diag.verbose', value: t.checked });
-  if ('radarDist' in d) return ovAction('overlay.update', { patch: { radarDist: t.checked } });
-  if ('radarClass' in d) return ovAction('overlay.update', { patch: { radarClass: t.checked } });
+  if ('radarDist' in d || 'radarClass' in d) {
+    const key='radarDist' in d?'radarDist':'radarClass', option=key==='radarDist'?'dist':'cls';
+    $('pv')?.contentWindow?.postMessage({svoyFlag:{[option]:t.checked}},location.origin);
+    return ovAction('overlay.update',{patch:{[key]:t.checked}});
+  }
+  if ('statusBadges' in d) return ovAction('overlay.update', { patch: { statusBadges: t.checked } });
   if ('hideEmpty' in d) return ovAction('overlay.update', { patch: { hideEmpty: t.checked } });
   if (d.card) {
     const o = currentSet().list.find((x) => x.id === selOv);
@@ -1441,7 +1533,7 @@ document.addEventListener('change', (e) => {
   if (t.matches('[data-default]') && t.checked) return act({ type: 'layout.update', id: selLayout, patch: { isDefault: true } });
   if (d.standings) {
     const o = currentSet().list.find((x) => x.id === selOv);
-    const cfg = { min: 3, max: null, ...o.standings };
+    const cfg = { min: 3, max: null, ...o.standings, statusBadges: o.statusBadges !== false };
     cfg[d.standings] = d.standings === 'max' && t.value === '' ? null : Math.max(0, Math.floor(Number(t.value) || 0));
     if (cfg.max != null && cfg.min > cfg.max) { if (d.standings === 'min') cfg.max = cfg.min; else cfg.min = cfg.max; }
     $('pv')?.contentWindow?.postMessage({ svoyStandings: cfg }, location.origin);
@@ -1476,14 +1568,20 @@ document.addEventListener('input', (e) => {
     t.nextElementSibling.textContent = `${t.value}${(t.nextElementSibling.textContent.match(/\D+$/) || [''])[0]}`;
     const field = t.dataset.cfgRange, key = t.dataset.k, num = Number(t.value);
     const o = currentSet().list.find((x) => x.id === selOv);
-    $('pv')?.contentWindow?.postMessage({ [{ dash: 'svoyDash', sectors: 'svoySectors', laps: 'svoyLaps', rejoin: 'svoyRejoin', fuel: 'svoyFuel', pitlimit: 'svoyPit', pedals: 'svoyPedals', abs: 'svoyAbs', sr: 'svoySr', forecast: 'svoyForecast', radarbars: 'svoyRadarbars', rel: 'svoyRel', traffic: 'svoyTraffic' }[field]]: { ...(o?.[field] || {}), [key]: num } }, location.origin);
+    $('pv')?.contentWindow?.postMessage({ [{ dash: 'svoyDash', sectors: 'svoySectors', laps: 'svoyLaps', rejoin: 'svoyRejoin', fuel: 'svoyFuel', pitlimit: 'svoyPit', pedals: 'svoyPedals', abs: 'svoyAbs', forecast: 'svoyForecast', radarbars: 'svoyRadarbars', rel: 'svoyRel', traffic: 'svoyTraffic' }[field]]: { ...(o?.[field] || {}), [key]: num } }, location.origin);
     return ovAction('overlay.update', { patch: { [field]: { [key]: num } } });
   }
-  if (t.dataset.ovRange === 'radarRange' || t.dataset.ovRange === 'radarIdle') {
-    const isRange = t.dataset.ovRange === 'radarRange';
-    t.nextElementSibling.textContent = isRange ? `${t.value} м` : `${t.value}%`;
-    $('pv')?.contentWindow?.postMessage({ svoyFlag: isRange ? { range: Number(t.value) } : { idle: t.value / 100 } }, location.origin);
-    return ovAction('overlay.update', { patch: isRange ? { radarRange: Number(t.value) } : { radarIdle: t.value / 100 } });
+  const radarField = {radarRange:['range',' м'],radarIdle:['idle','%'],radarOpacity:['opacity','%'],radarNear:['near',' м'],radarHideDelay:['hideDelay',' с']}[t.dataset.ovRange];
+  if (radarField) {
+    const key=t.dataset.ovRange,[option,suffix]=radarField,num=Number(t.value);
+    const value=suffix==='%'?num/100:num;
+    t.nextElementSibling.textContent=t.value+suffix;
+    if(key==='radarRange') {
+      const threshold=document.querySelector('[data-ov-range="radarNear"]');
+      if(threshold){threshold.max=String(Math.min(20,num));threshold.value=String(Math.min(Number(threshold.value),Number(threshold.max)));threshold.nextElementSibling.textContent=threshold.value+' м';}
+    }
+    $('pv')?.contentWindow?.postMessage({svoyFlag:{[option]:value}},location.origin);
+    return ovAction('overlay.update',{patch:{[key]:value}});
   }
   if (t.dataset.ovRange === 'split') {
     t.nextElementSibling.textContent = `${t.value}%`;

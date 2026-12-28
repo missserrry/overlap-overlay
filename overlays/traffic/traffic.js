@@ -1,4 +1,6 @@
-import { connect, setupPage, onTrafficChange } from '/common/overlay.js';
+import { fitRedesignBox } from '/common/hud-presentation.js';
+import { timingReceiver } from '/common/timing-freshness.js';
+import { getDesign, onDesignChange, connect, setupPage, onTrafficChange } from '/common/overlay.js';
 
 const params = setupPage();
 const FORCE = params.get('force') === '1';   // превью в панели: показываем пример
@@ -19,25 +21,31 @@ function demoModel() {
 }
 
 function seg(kind, c, warn) {
-  const num = cfg.number ? `<span class="n">#${esc(c.number)}</span>` : '';
-  return `<span class="seg ${warn ? 'warn' : ''}">${ARROW(kind === 'behind')}<span class="ctag" style="--cls:${esc(c.color)}">${esc((c.className || '').slice(0, 5))}</span>${num}<span class="t">${Math.max(c.eta, 0).toFixed(c.eta < 10 ? 1 : 0)}<small>s</small></span></span>`;
+  const num = cfg.number ? '<span class="n">#'+esc(c.number)+'</span>' : '';
+  const ctag='<span class="ctag" style="--cls:'+esc(c.color)+'">'+esc((c.className||'').slice(0,5))+'</span>';
+  const eta='<span class="t" title="'+(c.method==='lap-pace'?'ETA by lap pace':'ETA by closing rate')+'">'+(c.estimated?'≈':'')+Math.max(c.eta,0).toFixed(c.eta<10?1:0)+'<small>s</small></span>';
+  const arrow=ARROW(kind==='behind'), cls='seg '+(warn?'warn':'');
+  if(getDesign()==='redesign')return '<span class="'+cls+'" data-kind="'+kind+'">'+arrow+'<span class="detail">'+ctag+num+'</span>'+eta+'</span>';
+  return '<span class="'+cls+'">'+arrow+ctag+num+eta+'</span>';
 }
 
 function render() {
   const m = FORCE ? demoModel() : model;
-  if (!m || !m.active) { root.classList.add('hidden'); return; }
-  const b = cfg.behind && m.behind && m.behind.eta <= cfg.range ? m.behind : null;
-  const a = cfg.ahead && m.ahead && m.ahead.eta <= cfg.range ? m.ahead : null;
-  if (!b && !a) { root.classList.add('hidden'); return; }
+  if (!m || !m.active) { root.classList.add('hidden');root.innerHTML='';root.title='';return; }
+  const b = cfg.behind && m.behind && Number.isFinite(m.behind.eta) && m.behind.eta >= 0 && m.behind.eta <= cfg.range ? m.behind : null;
+  const a = cfg.ahead && m.ahead && Number.isFinite(m.ahead.eta) && m.ahead.eta >= 0 && m.ahead.eta <= cfg.range ? m.ahead : null;
+  if (!b && !a) { root.classList.add('hidden');root.innerHTML='';root.title='';return; }
   root.classList.remove('hidden');
-  const threat = !!b && b.eta < cfg.warn;
+  const threat = !!b && b.eta < cfg.warn; // potential approach, never collision certainty
   root.className = `tr${threat ? ' threat' : ''}`;
+  root.title=m.uncertain?'Часть данных о соперниках недоступна':'';
   root.innerHTML = (b ? seg('behind', b, threat) : '') + (a ? seg('ahead', a, false) : '');
   layout();
 }
 
 // Плашка вписывается в окно
 function layout() {
+  if(getDesign()==='redesign')return fitRedesignBox(root,300,56,{fillHeight:true});
   root.style.setProperty('--scale', 1);
   root.style.width = 'auto';
   root.style.height = 'auto';
@@ -50,6 +58,7 @@ function layout() {
 }
 
 onTrafficChange((obj) => { cfg = { ...DEFAULTS, ...obj }; render(); });
+onDesignChange(render);
 window.addEventListener('resize', layout);
-connect('traffic', (msg) => { model = msg.data; render(); });
+const receiver=timingReceiver(m=>{model=m;render();});connect('traffic',receiver.push);setInterval(()=>receiver.expire(),100);
 if (FORCE) setInterval(render, 100);

@@ -33,3 +33,7 @@ html, body { height: 100%; }
 .bz.idle { align-items: center; justify-content: center; text-align: center; }
 .bz.idle .top { align-self: stretch; }
 .bz .msg { color: var(--text-dim); font-size: 0.9em; line-height: 1.4; font-weight: 600; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bz.now { animation: none; }
+}

@@ -6,7 +6,7 @@ const crypto = require('crypto');
 
 const OVERLAY_TYPES = {
   relative: { title: 'Relative', width: 520, height: 320 },
-  standings: { title: 'Standings', width: 440, height: 640 },
+  standings: { title: 'Standings', width: 480, height: 640 },
   weather: { title: 'Weather', width: 240, height: 560 },
   digiflag: { title: 'DigiFlag', width: 200, height: 200 },
   radar: { title: 'Radar', width: 260, height: 260 },
@@ -19,7 +19,6 @@ const OVERLAY_TYPES = {
   fuel: { title: 'Fuel', width: 320, height: 230 },
   pitlimit: { title: 'Pit Limiter', width: 380, height: 150 },
   traffic: { title: 'Traffic', width: 300, height: 56 },
-  sr: { title: 'Safety Rating', width: 300, height: 130 },
   forecast: { title: 'Forecast', width: 360, height: 190 },
   radarbars: { title: 'Radar Bars', width: 360, height: 220 },
   // Оверлеи режима «Тренировка» (training: true): в обычные раскладки не попадают, живут в cfg.training
@@ -122,14 +121,13 @@ const HF_CATALOG = {
   pos: { label: 'Позиция', group: 'Гонка' },
   posGain: { label: 'Изменение позиции', group: 'Гонка' },
   irating: { label: 'Прогноз iRating', group: 'Гонка' },
-  sr: { label: 'Оценка SR', group: 'Гонка' },
   last: { label: 'Прошлый круг', group: 'Круги' },
   best: { label: 'Лучший круг', group: 'Круги' },
   delta: { label: 'Дельта к лучшему', group: 'Круги' },
   airTemp: { label: 'Температура воздуха', group: 'Погода' },
   trackTemp: { label: 'Температура трассы', group: 'Погода' },
   wet: { label: 'Влажность трассы', group: 'Погода' },
-  rain: { label: 'Осадки', group: 'Погода' },
+  rain: { label: 'Осадки S/F', group: 'Погода' },
   humidity: { label: 'Влажность воздуха', group: 'Погода' },
   wind: { label: 'Ветер', group: 'Погода' },
   fog: { label: 'Туман', group: 'Погода' },
@@ -162,7 +160,7 @@ function normalizeHf(type, zone, list) {
 const WEATHER_CARDS = {
   trackTemp: { label: 'Температура трассы', on: true },
   wetness: { label: 'Состояние трассы', on: true },
-  precip: { label: 'Осадки', on: true },
+  precip: { label: 'Осадки S/F', on: true },
   wind: { label: 'Ветер и направление', on: true },
   airTemp: { label: 'Температура воздуха', on: false },
   humidity: { label: 'Влажность воздуха', on: false },
@@ -245,7 +243,13 @@ function normalizeSchema(items, cur, patch = {}) {
   for (const it of items) {
     const v = src[it.key];
     if (it.type === 'bool') out[it.key] = typeof v === 'boolean' ? v : it.def;
-    else if (it.type === 'range') out[it.key] = Number.isFinite(v) ? Math.min(it.max, Math.max(it.min, Math.round(v))) : it.def;
+    else if (it.type === 'range') {
+      const step = Number.isFinite(it.step) && it.step > 0 ? it.step : 1;
+      const bounded = Math.min(it.max, Math.max(it.min, Number.isFinite(v) ? v : it.def));
+      // Range values are steps from min, including fractional fuel reserve.
+      const snapped = Number((it.min + Math.round((bounded - it.min) / step) * step).toFixed(10));
+      out[it.key] = Math.min(it.max, Math.max(it.min, snapped));
+    }
     else out[it.key] = it.options.some(([id]) => id === v) ? v : it.def;
   }
   return out;
@@ -256,7 +260,7 @@ const normalizeDash = (cur, patch) => normalizeSchema(DASH_ITEMS, cur, patch);
 const SECTORS_SCHEMA = [
   { group: 'Секторы', items: [
     range('max', 'Максимум секторов на экране', 5, 1, 5),
-    select('ref', 'Сравнивать с', 'best', [['best', 'Моим лучшим кругом'], ['session', 'Лучшим кругом сессии'], ['optimal', 'Идеальным кругом (лучшие сектора)'], ['last', 'Прошлым кругом']]),
+    select('ref', 'Сравнивать с', 'best', [['best', 'Моим лучшим кругом'], ['session', 'Эталоном сессии (приблизительно, по дельте iRacing)'], ['optimal', 'Идеальным кругом (лучшие сектора)'], ['last', 'Прошлым кругом']]),
     range('decimals', 'Знаков после точки', 3, 2, 3),
     bool('labels', 'Подписи S1, S2…', true),
     bool('fill', 'Заливка по мере проезда сектора', true),
@@ -304,9 +308,9 @@ const normalizeRejoin = (cur, patch) => normalizeSchema(REJOIN_ITEMS, cur, patch
 // Настройки Fuel Calculator
 const FUEL_SCHEMA = [
   { group: 'Расчёт', items: [
-    select('strategy', 'Расход на круг считать по', 'l10', [['l10', 'Последние 10 кругов'], ['l5', 'Последние 5 кругов'], ['avg', 'Среднее по всем'], ['max', 'Максимум (осторожно)'], ['min', 'Минимум (в экономии)'], ['last', 'Последний круг']]),
-    range('margin', 'Запас сверху, кругов', 0.5, 0, 3, 0.5),
-    range('planLaps', 'Если дистанции нет (практика) считать на кругов', 10, 1, 60, 1),
+    select('strategy', 'Расход на круг считать по', 'avg3', [['avg3', 'Последние 3 круга'], ['l10', 'Последние 10 кругов'], ['l5', 'Последние 5 кругов'], ['avg', 'Среднее по всем'], ['max', 'Максимум (осторожно)'], ['min', 'Минимум (в экономии)'], ['last', 'Последний круг']]),
+    range('margin', 'Желаемый резерв на финише, кругов', 0.5, 0, 3, 0.5),
+    range('planLaps', 'План в практике/квалификации, кругов', 10, 1, 60, 1),
     select('units', 'Единицы', 'auto', [['auto', 'Как в игре'], ['l', 'Литры'], ['gal', 'Галлоны']]),
   ] },
   { group: 'Что показывать', items: [
@@ -361,37 +365,17 @@ const TRAFFIC_SCHEMA = [
 const TRAFFIC_ITEMS = TRAFFIC_SCHEMA.flatMap((g) => g.items);
 const normalizeTraffic = (cur, patch) => normalizeSchema(TRAFFIC_ITEMS, cur, patch);
 
-// Настройки Safety Rating (оценка SR по ходу сессии)
-const SR_SCHEMA = [
-  { group: 'Что показывать', items: [
-    bool('delta', 'Изменение за сессию', true),
-    bool('start', 'SR на старте сессии', true),
-    bool('ir', 'Прогноз iRating (в гонке)', true),
-    bool('stats.incidents', 'Инциденты', true),
-    bool('stats.clean', 'Чистых поворотов до нуля', true),
-    bool('stats.corners', 'Пройдено поворотов', false),
-  ] },
-  { group: 'Когда', items: [
-    bool('hideUnranked', 'Скрывать, когда сессия не влияет на SR', true),
-  ] },
-  { group: 'Для разработчика', items: [
-    bool('tech', 'Техническая оценка: вторая цифра для сверки с результатом iRacing', false),
-  ] },
-];
-const SR_ITEMS = SR_SCHEMA.flatMap((g) => g.items);
-const normalizeSr = (cur, patch) => normalizeSchema(SR_ITEMS, cur, patch);
-
 // Настройки Forecast (прогноз погоды)
 const FORECAST_SCHEMA = [
   { group: 'Что показывать', items: [
-    bool('headline', 'Строка «Дождь через…»', true),
+    bool('headline', 'Строка вероятности прогноза', true),
     bool('temp', 'Температура', true),
     bool('clock', 'Игровое время ячейки', false),
     range('cells', 'Ячеек в полосе', 5, 3, 8, 1),
   ] },
   { group: 'Когда', items: [
-    range('threshold', 'Считать дождём от', 40, 10, 90, 5, ' %'),
-    bool('hideDry', 'Скрывать, пока дождя не ожидается', false),
+    range('threshold', 'Порог вероятности', 40, 10, 90, 5, ' %'),
+    bool('hideDry', 'Скрывать при известной сухой погоде и низкой вероятности', false),
   ] },
 ];
 const FORECAST_ITEMS = FORECAST_SCHEMA.flatMap((g) => g.items);
@@ -415,9 +399,32 @@ const GAMES = {
   iracing: { name: 'iRacing', types: null },
   lmu: { name: 'Le Mans Ultimate', short: 'LMU', types: ['digiflag', 'dash', 'pedals', 'abs', 'rejoin', 'traffic', 'brakezone', 'braketrace'] },
 };
-const gameAllows = (game, type) => { const t = (GAMES[game] || GAMES.iracing).types; return !t || t.includes(type); };
+const gameAllows = (game, type) => { const t = (GAMES[game] || GAMES.iracing).types; return Object.hasOwn(OVERLAY_TYPES,type) && (!t || t.includes(type)); };
+const WIDGET_DESIGNS = ['classic','redesign'];
+const normalizeWidgetDesign = (v) => WIDGET_DESIGNS.includes(v) ? v : 'classic';
 
 const uid = (prefix) => `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+
+const RADAR_DEFAULTS = { radarRange: 15, radarIdle: .35, radarDist: true, radarClass:false, radarMode:'always', radarOpacity:1, radarNear:2, radarHideDelay:1 };
+function normalizeRadar(cur, patch = {}) {
+  const num = (key,lo,hi,step) => {
+    const v = Number.isFinite(patch[key]) ? patch[key] : Number.isFinite(cur?.[key]) ? cur[key] : RADAR_DEFAULTS[key];
+    return Math.max(lo,Math.min(hi,step ? Math.round(v/step)*step : v));
+  };
+  const bool = (key) => typeof patch[key] === 'boolean' ? patch[key] : typeof cur?.[key] === 'boolean' ? cur[key] : RADAR_DEFAULTS[key];
+  const range = num('radarRange',8,40,1);
+  const modes=['always','near'];
+  const mode=modes.includes(patch.radarMode)?patch.radarMode:modes.includes(cur?.radarMode)?cur.radarMode:RADAR_DEFAULTS.radarMode;
+  return { radarRange:range, radarIdle:num('radarIdle',0,1,0), radarDist:bool('radarDist'), radarClass:bool('radarClass'),
+    radarMode:mode, radarOpacity:num('radarOpacity',.1,1,0), radarNear:num('radarNear',.5,Math.min(20,range),.5),
+    radarHideDelay:num('radarHideDelay',0,3,.5) };
+}
+// The same normalized, flat settings are exposed to the renderer and OBS URL.
+function radarOptions(o) {
+  const r=normalizeRadar(o);
+  return {range:r.radarRange,idle:r.radarIdle,dist:r.radarDist,cls:r.radarClass,
+    mode:r.radarMode,opacity:r.radarOpacity,near:r.radarNear,hideDelay:r.radarHideDelay};
+}
 
 function createOverlay(type, at = {}) {
   const meta = OVERLAY_TYPES[type];
@@ -429,6 +436,7 @@ function createOverlay(type, at = {}) {
     x: at.x ?? 80, y: at.y ?? 80,
     width: meta.width, height: meta.height, // размер окна = масштаб и количество строк
     bgOpacity: 0.8,
+    statusBadges: true,   // Standings: штрафы, ремонт и дисквалификация
     scale: 1,            // масштаб содержимого, если не включена подгонка под ширину окна
     autoScale: type === 'dash', // true — масштаб следует за шириной окна (у Dash так по умолчанию)
     sizes: {},           // Relative и Standings: размер каждого поля, % (id колонки → 70…200)
@@ -444,15 +452,11 @@ function createOverlay(type, at = {}) {
     rel: normalizeRel(),
     traffic: normalizeTraffic(),
     pitlimit: normalizePitlimit(),
-    sr: normalizeSr(),
     forecast: normalizeForecast(),
     radarbars: normalizeRadarbars(),
     flagLayout: 'big',   // DigiFlag: big — квадрат, strip — две вертикальные полосы
     hideEmpty: false,    // DigiFlag: прятать панель, когда флага нет
-    radarRange: 15,      // Radar: на сколько метров видно машины спереди и сзади
-    radarIdle: 0.35,     // Radar: прозрачность, когда рядом никого нет
-    radarDist: true,     // Radar: расстояние цифрами
-    radarClass: false,   // Radar: окрашивать машины цветом класса
+    ...RADAR_DEFAULTS,  // Radar: сохраняем плоские поля старых раскладок
     columns: normalizeColumns(type),
     cards: normalizeCards(type),
     header: normalizeHf(type, 'header'),
@@ -581,9 +585,9 @@ function overlaysOf(layout, variation) {
 }
 
 module.exports = {
-  OVERLAY_TYPES, VARIATIONS, SESSION_TYPES, CATEGORIES, GAMES, gameAllows,
-  createOverlay, createLayout, clone, uid, ensureAllTypes, ensureLayoutTypes, normalizeTraining,
+  OVERLAY_TYPES, VARIATIONS, SESSION_TYPES, CATEGORIES, GAMES, gameAllows, WIDGET_DESIGNS, normalizeWidgetDesign,
+  normalizeRadar, radarOptions, RADAR_DEFAULTS, createOverlay, createLayout, clone, uid, ensureAllTypes, ensureLayoutTypes, normalizeTraining,
   matchScore, findMatchingLayout, activeVariation, overlaysOf, normalizeCarName,
   COLUMN_CATALOG, COLUMN_DEFAULTS, normalizeColumns, HF_CATALOG, normalizeHf, WEATHER_CARDS, normalizeCards,
-  DASH_SCHEMA, normalizeDash, PEDALS_SCHEMA, normalizePedals, ABS_SCHEMA, normalizeAbs, SECTORS_SCHEMA, normalizeSectors, LAPS_SCHEMA, normalizeLaps, REJOIN_SCHEMA, normalizeRejoin, FUEL_SCHEMA, normalizeFuel, normalizeSizes, LIC_MODES, normalizeLicMode, DECIMAL_COLUMNS, normalizeDecimals, REL_SCHEMA, normalizeRel, TRAFFIC_SCHEMA, normalizeTraffic, PITLIMIT_SCHEMA, normalizePitlimit, SR_SCHEMA, normalizeSr, FORECAST_SCHEMA, normalizeForecast, RADARBARS_SCHEMA, normalizeRadarbars,
+  DASH_SCHEMA, normalizeDash, PEDALS_SCHEMA, normalizePedals, ABS_SCHEMA, normalizeAbs, SECTORS_SCHEMA, normalizeSectors, LAPS_SCHEMA, normalizeLaps, REJOIN_SCHEMA, normalizeRejoin, FUEL_SCHEMA, normalizeFuel, normalizeSizes, LIC_MODES, normalizeLicMode, DECIMAL_COLUMNS, normalizeDecimals, REL_SCHEMA, normalizeRel, TRAFFIC_SCHEMA, normalizeTraffic, PITLIMIT_SCHEMA, normalizePitlimit, FORECAST_SCHEMA, normalizeForecast, RADARBARS_SCHEMA, normalizeRadarbars,
 };

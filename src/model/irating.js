@@ -3,18 +3,21 @@
 
 const BR = 1600 / Math.LN2;
 
-function chance(a, b) {
-  const ea = Math.exp(-a / BR), eb = Math.exp(-b / BR);
-  return ((1 - ea) * eb) / ((1 - eb) * ea + (1 - ea) * eb);
+function chance(a,b){
+  // Numerically equivalent logistic form, stable even for large valid ratings.
+  const odds=x=>x/BR+Math.log(-Math.expm1(-x/BR));
+  return 1/(1+Math.exp(odds(b)-odds(a)));
 }
 
 // entries: [{carIdx, irating, position}] — позиции 1..N внутри класса
 // Возвращает Map carIdx -> целое изменение iRating
 function estimateIratingDeltas(entries) {
-  const list = entries.filter((e) => e.irating > 0 && e.position > 0);
+  const list = Array.isArray(entries)?entries:[];
   const n = list.length;
   const out = new Map();
-  if (n < 2) return out;
+  // Do not filter an incomplete or unclassified class into a different race.
+  // Every participant must have a credible rating and a unique rank 1..N.
+  if(n<2||list.some(e=>!Number.isSafeInteger(e?.carIdx)||e.carIdx<0||!Number.isSafeInteger(e.irating)||e.irating<=0||!Number.isSafeInteger(e.position)||e.position<1||e.position>n)||new Set(list.map(e=>e.carIdx)).size!==n||new Set(list.map(e=>e.position)).size!==n)return out;
   for (const e of list) {
     let expected = -0.5; // шанс «обыграть самого себя» = 0.5, вычитаем
     for (const o of list) expected += chance(e.irating, o.irating);

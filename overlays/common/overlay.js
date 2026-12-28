@@ -1,4 +1,32 @@
 // Общий клиент оверлеев: WebSocket с переподключением, масштаб, режим редактирования, форматтеры.
+import { normalizeRadarOpts } from '/common/radar-visibility.js';
+
+// One application design mode, independent of telemetry, widget settings and palette.
+// A query seeds the page (legacy OBS stays Classic); native IPC or its own panel preview
+// can change the live appearance without replacing the document or ingesting a frame.
+let widgetDesign = 'classic';
+const designListeners = new Set();
+const validDesign = v => v === 'classic' || v === 'redesign';
+export const getDesign = () => widgetDesign;
+export const onDesignChange = fn => { designListeners.add(fn); return () => designListeners.delete(fn); };
+function deliverDesign(v) {
+  if (!validDesign(v)) return;
+  if (document.documentElement.dataset.design !== v) document.documentElement.dataset.design = v;
+  if (v === widgetDesign) return;
+  widgetDesign = v;
+  for (const fn of designListeners) fn(v);
+}
+
+// IPC and preview carry complete settings snapshots, even for a theme-only change.
+// Compare JSON-shaped values, not clone identity; preserve list order, ignore object key order.
+// First delivery and real changes still notify. Bound recursion for malformed message data.
+function sameSetting(a,b,depth=0) {
+  if (Object.is(a,b)) return true;
+  if (depth>=12 || a==null || b==null || typeof a!=='object' || typeof b!=='object' || Array.isArray(a)!==Array.isArray(b)) return false;
+  if (Array.isArray(a) && a.length!==b.length) return false;
+  const keys=Object.keys(a);
+  return keys.length===Object.keys(b).length && keys.every(k=>Object.hasOwn(b,k)&&sameSetting(a[k],b[k],depth+1));
+}
 
 export function connect(channel, onData) {
   let ws;
@@ -44,21 +72,22 @@ export function deliverSplit(v) {
 
 // Шапка и подвал: упорядоченные списки включённых пунктов (см. hf.js). Источники те же: ?hdr=sof,inc&ftr=session,lap, настройки, панель
 let hfHook = null, lastHf = { header: null, footer: null };
-const deliverHf = (zone, ids) => { lastHf = { ...lastHf, [zone]: ids }; hfHook?.(lastHf); };
+const deliverHf = (zone, ids) => { if (sameSetting(lastHf[zone],ids)) return; lastHf = { ...lastHf, [zone]: ids }; hfHook?.(lastHf); };
 export const onHfChange = (fn) => { hfHook = fn; if (lastHf.header || lastHf.footer) fn(lastHf); };
 
 // Карточки оверлея Weather: упорядоченный список включённых id (?cards=trackTemp,wind, настройки, панель)
 let cardsHook = null, lastCards = null;
-const deliverCards = (ids) => { lastCards = ids; cardsHook?.(ids); };
+const deliverCards = (ids) => { if (sameSetting(lastCards,ids)) return; lastCards = ids; cardsHook?.(ids); };
 export const onCardsChange = (fn) => { cardsHook = fn; if (lastCards) fn(lastCards); };
 
 // DigiFlag: вид панели и «прятать, когда флага нет» (?layout=strip&hide=1, настройки, панель)
-let flagOpts = { layout: 'big', hide: false, range: 15, idle: 0.35, dist: true, cls: false };
+let flagOpts = { layout: 'big', hide: false, editing:false, ...normalizeRadarOpts() };
 const flagListeners = [];
 export const getFlagOpts = () => flagOpts;
 export const onFlagOpts = (fn) => flagListeners.push(fn);
 function deliverFlagOpts(o) {
-  const next = { ...flagOpts, ...o };
+  const merged = {...flagOpts,...o};
+  const next = { ...merged, ...normalizeRadarOpts(merged) };
   if (JSON.stringify(next) === JSON.stringify(flagOpts)) return;
   flagOpts = next;
   flagListeners.forEach((f) => f());
@@ -66,12 +95,12 @@ function deliverFlagOpts(o) {
 
 // Настройки Dash (JSON): ?dash=..., настройки приложения, панель
 let dashHook = null, lastDash = null;
-const deliverDash = (obj) => { lastDash = obj; dashHook?.(obj); };
+const deliverDash = (obj) => { if (sameSetting(lastDash,obj)) return; lastDash = obj; dashHook?.(obj); };
 export const onDashChange = (fn) => { dashHook = fn; if (lastDash) fn(lastDash); };
 
 // Настройки Sectors (JSON): ?sectors=..., настройки приложения, панель
 let sectorsHook = null, lastSectors = null;
-const deliverSectors = (obj) => { lastSectors = obj; sectorsHook?.(obj); };
+const deliverSectors = (obj) => { if (sameSetting(lastSectors,obj)) return; lastSectors = obj; sectorsHook?.(obj); };
 export const onSectorsChange = (fn) => { sectorsHook = fn; if (lastSectors) fn(lastSectors); };
 
 // Палитра: карта CSS-переменных ({'--player-strong': '#eabe11'}) из настроек приложения, ?palette=... или панели.
@@ -274,94 +303,93 @@ function deliverPalette(vars) {
 
 // Настройки Laps (JSON): ?laps=..., настройки приложения, панель
 let lapsHook = null, lastLaps = null;
-const deliverLaps = (obj) => { lastLaps = obj; lapsHook?.(obj); };
+const deliverLaps = (obj) => { if (sameSetting(lastLaps,obj)) return; lastLaps = obj; lapsHook?.(obj); };
 export const onLapsChange = (fn) => { lapsHook = fn; if (lastLaps) fn(lastLaps); };
 
 // Настройки Rejoin (JSON): ?rejoin=..., настройки приложения, панель
 let rejoinHook = null, lastRejoin = null;
-const deliverRejoin = (obj) => { lastRejoin = obj; rejoinHook?.(obj); };
+const deliverRejoin = (obj) => { if (sameSetting(lastRejoin,obj)) return; lastRejoin = obj; rejoinHook?.(obj); };
 export const onRejoinChange = (fn) => { rejoinHook = fn; if (lastRejoin) fn(lastRejoin); };
 
 // Настройки Fuel (JSON): ?fuel=..., настройки приложения, панель
 let fuelHook = null, lastFuel = null;
-const deliverFuel = (obj) => { lastFuel = obj; fuelHook?.(obj); };
+const deliverFuel = (obj) => { if (sameSetting(lastFuel,obj)) return; lastFuel = obj; fuelHook?.(obj); };
 export const onFuelChange = (fn) => { fuelHook = fn; if (lastFuel) fn(lastFuel); };
 
 // Настройки Pit Limiter (JSON): ?pitlimit=..., настройки приложения, панель
 let pitHook = null, lastPit = null;
-const deliverPit = (obj) => { lastPit = obj; pitHook?.(obj); };
+const deliverPit = (obj) => { if (sameSetting(lastPit,obj)) return; lastPit = obj; pitHook?.(obj); };
 export const onPitChange = (fn) => { pitHook = fn; if (lastPit) fn(lastPit); };
-
-// Настройки Safety Rating (JSON): ?sr=..., настройки приложения, панель
-let srHook = null, lastSr = null;
-const deliverSr = (obj) => { lastSr = obj; srHook?.(obj); };
-export const onSrChange = (fn) => { srHook = fn; if (lastSr) fn(lastSr); };
 
 // Настройки Forecast (JSON): ?forecast=..., настройки приложения, панель
 let forecastHook = null, lastForecast = null;
-const deliverForecast = (obj) => { lastForecast = obj; forecastHook?.(obj); };
+const deliverForecast = (obj) => { if (sameSetting(lastForecast,obj)) return; lastForecast = obj; forecastHook?.(obj); };
 export const onForecastChange = (fn) => { forecastHook = fn; if (lastForecast) fn(lastForecast); };
 
 // Настройки Pedals (JSON): ?pedals=..., настройки приложения, панель
 let pedalsHook = null, lastPedals = null;
-const deliverPedals = (obj) => { lastPedals = obj; pedalsHook?.(obj); };
+const deliverPedals = (obj) => { if (sameSetting(lastPedals,obj)) return; lastPedals = obj; pedalsHook?.(obj); };
 export const onPedalsChange = (fn) => { pedalsHook = fn; if (lastPedals) fn(lastPedals); };
 
 // Настройки ABS (JSON): ?abs=..., настройки приложения, панель
 let absHook = null, lastAbs = null;
-const deliverAbs = (obj) => { lastAbs = obj; absHook?.(obj); };
+const deliverAbs = (obj) => { if (sameSetting(lastAbs,obj)) return; lastAbs = obj; absHook?.(obj); };
 export const onAbsChange = (fn) => { absHook = fn; if (lastAbs) fn(lastAbs); };
 
 // Настройки Radar Bars (JSON): ?radarbars=..., настройки приложения, панель
 let rbHook = null, lastRb = null;
-const deliverRb = (obj) => { lastRb = obj; rbHook?.(obj); };
+const deliverRb = (obj) => { if (sameSetting(lastRb,obj)) return; lastRb = obj; rbHook?.(obj); };
 export const onRadarBarsChange = (fn) => { rbHook = fn; if (lastRb) fn(lastRb); };
 
 // Вид плашки лицензии (full | num | letter): ?lic=..., настройки приложения, панель
 let licHook = null, lastLic = null;
-const deliverLicMode = (m) => { lastLic = m; licHook?.(m); };
+const deliverLicMode = (m) => { if (sameSetting(lastLic,m)) return; lastLic = m; licHook?.(m); };
 export const onLicModeChange = (fn) => { licHook = fn; if (lastLic) fn(lastLic); };
 
 // Знаки после запятой у колонок (JSON {id: 0…3}): ?dec=..., настройки приложения, панель
 let decHook = null, lastDec = null;
-const deliverDecimals = (obj) => { lastDec = obj; decHook?.(obj); };
+const deliverDecimals = (obj) => { if (sameSetting(lastDec,obj)) return; lastDec = obj; decHook?.(obj); };
 export const onDecimalsChange = (fn) => { decHook = fn; if (lastDec) fn(lastDec); };
 
 // Размеры полей таблицы (JSON {id: %}): ?sizes=..., настройки приложения, панель
 let sizesHook = null, lastSizes = null;
-const deliverSizes = (obj) => { lastSizes = obj; sizesHook?.(obj); };
+const deliverSizes = (obj) => { if (sameSetting(lastSizes,obj)) return; lastSizes = obj; sizesHook?.(obj); };
 export const onSizesChange = (fn) => { sizesHook = fn; if (lastSizes) fn(lastSizes); };
 
 // Оформление Relative (JSON): ?rel=..., настройки приложения, панель
 let relHook = null, lastRel = null;
-const deliverRel = (obj) => { lastRel = obj; relHook?.(obj); };
+const deliverRel = (obj) => { if (sameSetting(lastRel,obj)) return; lastRel = obj; relHook?.(obj); };
 export const onRelChange = (fn) => { relHook = fn; if (lastRel) fn(lastRel); };
 
 let standingsHook = null, lastStandings = null;
-const deliverStandings = (obj) => { lastStandings = obj; standingsHook?.(obj); };
+const deliverStandings = (obj) => { if (sameSetting(lastStandings,obj)) return; lastStandings = obj; standingsHook?.(obj); };
 export const onStandingsChange = (fn) => { standingsHook = fn; if (lastStandings) fn(lastStandings); };
 
 // Настройки Traffic (JSON): ?traffic=..., настройки приложения, панель
 let trafficHook = null, lastTraffic = null;
-const deliverTraffic = (obj) => { lastTraffic = obj; trafficHook?.(obj); };
+const deliverTraffic = (obj) => { if (sameSetting(lastTraffic,obj)) return; lastTraffic = obj; trafficHook?.(obj); };
 export const onTrafficChange = (fn) => { trafficHook = fn; if (lastTraffic) fn(lastTraffic); };
 
 let colsHook = null, lastCols = null;
-const deliverCols = (ids) => { lastCols = ids; colsHook?.(ids); };
+const deliverCols = (ids) => { if (sameSetting(lastCols,ids)) return; lastCols = ids; colsHook?.(ids); };
 export const onColumnsChange = (fn) => { colsHook = fn; if (lastCols) fn(lastCols); };
 
 export function setupPage() {
   const params = new URLSearchParams(location.search);
+  deliverDesign(validDesign(params.get('design')) ? params.get('design') : 'classic');
   if (params.has('preview')) document.body.classList.add('preview');
   const bg = parseFloat(params.get('bg'));
   if (bg >= 0) setBgOpacity(bg);
   // колонки: из адреса (OBS, превью) → из настроек приложения → сообщением от панели (живое превью)
   if (params.has('layout')) deliverFlagOpts({ layout: params.get('layout') === 'strip' ? 'strip' : 'big' });
   if (params.has('hide')) deliverFlagOpts({ hide: params.get('hide') === '1' });
-  if (params.has('range')) deliverFlagOpts({ range: parseFloat(params.get('range')) || 15 });
-  if (params.has('idle')) deliverFlagOpts({ idle: parseFloat(params.get('idle')) });
-  if (params.has('dist')) deliverFlagOpts({ dist: params.get('dist') === '1' });
-  if (params.has('cls')) deliverFlagOpts({ cls: params.get('cls') === '1' });
+  const radarQuery = {};
+  for (const k of ['range','idle','opacity','near','hideDelay']) if (params.has(k) && params.get(k).trim() !== '') {
+    const n=Number(params.get(k)); if(Number.isFinite(n)) radarQuery[k]=n;
+  }
+  for(const k of ['dist','cls']) if(params.has(k) && ['0','1'].includes(params.get(k))) radarQuery[k]=params.get(k)==='1';
+  if(['always','near'].includes(params.get('mode'))) radarQuery.mode=params.get('mode');
+  deliverFlagOpts(radarQuery);
   if (params.has('palette')) { try { deliverPalette(JSON.parse(params.get('palette'))); } catch { /* битый адрес — цвета по умолчанию */ } }
   if (params.has('traffic')) { try { deliverTraffic(JSON.parse(params.get('traffic'))); } catch { /* настройки по умолчанию */ } }
   if (params.has('standings')) { try { deliverStandings(JSON.parse(params.get('standings'))); } catch { /* настройки по умолчанию */ } }
@@ -373,7 +401,6 @@ export function setupPage() {
   if (params.has('abs')) { try { deliverAbs(JSON.parse(params.get('abs'))); } catch { /* настройки по умолчанию */ } }
   if (params.has('radarbars')) { try { deliverRb(JSON.parse(params.get('radarbars'))); } catch { /* настройки по умолчанию */ } }
   if (params.has('forecast')) { try { deliverForecast(JSON.parse(params.get('forecast'))); } catch { /* настройки по умолчанию */ } }
-  if (params.has('sr')) { try { deliverSr(JSON.parse(params.get('sr'))); } catch { /* настройки по умолчанию */ } }
   if (params.has('pitlimit')) { try { deliverPit(JSON.parse(params.get('pitlimit'))); } catch { /* настройки по умолчанию */ } }
   if (params.has('fuel')) { try { deliverFuel(JSON.parse(params.get('fuel'))); } catch { /* настройки по умолчанию */ } }
   if (params.has('rejoin')) { try { deliverRejoin(JSON.parse(params.get('rejoin'))); } catch { /* настройки по умолчанию */ } }
@@ -398,7 +425,6 @@ export function setupPage() {
     if (e.data?.svoyRejoin) deliverRejoin(e.data.svoyRejoin);
     if (e.data?.svoyFuel) deliverFuel(e.data.svoyFuel);
     if (e.data?.svoyPit) deliverPit(e.data.svoyPit);
-    if (e.data?.svoySr) deliverSr(e.data.svoySr);
     if (e.data?.svoyForecast) deliverForecast(e.data.svoyForecast);
     if (e.data?.svoyRadarbars) deliverRb(e.data.svoyRadarbars);
     if (e.data?.svoyPedals) deliverPedals(e.data.svoyPedals);
@@ -416,6 +442,7 @@ export function setupPage() {
     if (Array.isArray(e.data?.svoyHdr)) deliverHf('header', e.data.svoyHdr);
     if (Array.isArray(e.data?.svoyFtr)) deliverHf('footer', e.data.svoyFtr);
     if (e.data && 'svoySplit' in e.data) deliverSplit(e.data.svoySplit);
+    if (window.parent !== window && e.source === window.parent && validDesign(e.data?.svoyDesign)) deliverDesign(e.data.svoyDesign);
   });
 
   // Мост из preload Electron (если открыто не в Electron — его просто нет)
@@ -427,7 +454,8 @@ export function setupPage() {
       const hint = document.querySelector('.edit-hint');
       if (hint && s.name) hint.textContent = `${s.name} · тяни за края`;
       if (s.flagLayout && !params.has('layout')) deliverFlagOpts({ layout: s.flagLayout });
-      if (s.radar && !params.has('range')) deliverFlagOpts(s.radar);
+      const radar = Object.fromEntries(Object.entries(s.radar || {}).filter(([k]) => !params.has(k)));
+      deliverFlagOpts({...radar,editing:!!s.editing});
       if ('hideEmpty' in s && !params.has('hide')) deliverFlagOpts({ hide: !!s.hideEmpty });
       if (s.dash && !params.has('dash')) deliverDash(s.dash);
       if (s.palette && !params.has('palette')) deliverPalette(s.palette);
@@ -438,7 +466,6 @@ export function setupPage() {
       if (s.decimals && !params.has('dec')) deliverDecimals(s.decimals);
       if (s.licMode && !params.has('lic')) deliverLicMode(s.licMode);
       if (s.pitlimit && !params.has('pitlimit')) deliverPit(s.pitlimit);
-      if (s.sr && !params.has('sr')) deliverSr(s.sr);
       if (s.forecast && !params.has('forecast')) deliverForecast(s.forecast);
       if (s.radarbars && !params.has('radarbars')) deliverRb(s.radarbars);
       if (s.pedals && !params.has('pedals')) deliverPedals(s.pedals);
@@ -453,6 +480,8 @@ export function setupPage() {
       if ('scale' in s && !params.has('scale')) deliverScale(s.scale);
       if ('split' in s && !params.has('split')) deliverSplit(s.split);
       if (Array.isArray(s.columns) && !params.has('cols')) deliverCols(s.columns.filter((c) => c.on).map((c) => c.id));
+      // IPC is authoritative even when the native page originally had a query seed.
+      deliverDesign(s.widgetDesign);
     });
     addResizeHandles(bridge);
   }
@@ -502,7 +531,7 @@ function addResizeHandles(bridge) {
 //   key()    — «форма» данных, от которой зависит естественная ширина (например, мультикласс или нет)
 
 // Колонки не прячем: когда они не помещаются по ширине, масштаб уменьшается (в том числе в превью панели).
-export function createFitter({ root, levels, render, key = () => '', after = null, maxScale = 3.5, minRows = 2 }) {
+export function createFitter({ root, levels, render, key = () => '', ready = () => true, after = null, maxScale = 3.5, minRows = 2, chooseLevel = null }) {
   const cache = new Map();
   let memo = null, epoch = 0;
   const rootStyle = document.documentElement.style;
@@ -520,8 +549,9 @@ export function createFitter({ root, levels, render, key = () => '', after = nul
     const width = root.scrollWidth;
     let row = sample(n + 1) - ha;
     if (row < 4) { n = minRows; ha = sample(n); row = Math.max(sample(n + 1) - ha, 1); }
+    const minHeight = sample(minRows);
     document.body.classList.remove('measure');
-    const m = { width, row, chrome: Math.max(ha - row * n, 0) };
+    const m = { width, row, chrome: Math.max(ha - row * n, 0), minHeight };
     if (width > 0) cache.set(k, m);
     return m;
   }
@@ -530,23 +560,27 @@ export function createFitter({ root, levels, render, key = () => '', after = nul
     const W = window.innerWidth, H = window.innerHeight;
     const fixed = fixedScale;
     // Колонки не убираем: если всё не помещается по ширине, уменьшаем масштаб (текст мельче, но видно всё)
-    const idx = 0, m = measure(0);
-    let s;
-    if (fixed != null) s = Math.min(fixed, W / m.width);
-    else {
-      s = W / m.width;
-      // по высоте должно влезать хотя бы minRows строк — иначе уменьшаем масштаб
-      const sByHeight = H / (m.chrome + m.row * minRows);
-      s = Math.min(s, sByHeight, maxScale);
-    }
-    rootStyle.setProperty('--scale', s.toFixed(4));
-
-    // Данные приходят ~15 раз в секунду, а размер окна и колонки почти не меняются: тогда число строк то же,
-    // и хватает одной отрисовки (проверяем только, что не вылезли за высоту).
+    const chosen = chooseLevel?.({ W, H, fixed, levels, measure });
+    const idx = Number.isInteger(chosen) ? Math.max(0, Math.min(levels.length - 1, chosen)) : 0, m = measure(idx);
+    const widthScale = Math.min(fixed ?? maxScale, W / Math.max(m.width, 1));
+    // Пользовательский масштаб — верхняя граница. Ниже 0.6 сокращаем строки,
+    // чтобы не превращать невысокое окно в нечитаемую миниатюру.
+    const floor = Math.min(0.6, widthScale);
+    let s = Math.min(widthScale, Math.max(floor, H / Math.max(m.minHeight, 1)));
+    // При неизменной геометрии достаточно одной отрисовки на тик.
     const sig = `${W}|${H}|${s.toFixed(4)}|${idx}|${key()}|${epoch}`;
     if (memo && memo.sig === sig) {
+      rootStyle.setProperty('--scale', memo.scale.toFixed(4));
       render(levels[idx], memo.rows);
-      if (root.offsetHeight <= H + 0.5) return { level: idx, scale: s, rows: memo.rows };
+      if (root.offsetHeight <= H + 0.5) return { level: idx, scale: memo.scale, rows: memo.rows };
+    }
+    rootStyle.setProperty('--scale', s.toFixed(4));
+    // Заголовки и округление em могут отличаться от замера. Подгоняем по реальному DOM.
+    for (let i = 0; i < 2; i++) {
+      render(levels[idx], minRows);
+      if (root.offsetHeight <= H + 0.5 || s <= floor) break;
+      s = Math.max(floor, s * H / Math.max(root.offsetHeight, 1));
+      rootStyle.setProperty('--scale', s.toFixed(4));
     }
 
     // Оценка по замеру приблизительная (заголовки классов, разделители) — доводим по факту бинарным поиском:
@@ -559,12 +593,15 @@ export function createFitter({ root, levels, render, key = () => '', after = nul
     else { while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (fits(mid)) lo = mid; else hi = mid - 1; } }
     const rows = lo;
     render(levels[idx], rows);
-    memo = { sig, rows };
+    memo = { sig, rows, scale: s };
     return { level: idx, scale: s, rows };
   }
 
   // after(result) — довести раскладку после подгонки (например, распределить лишнюю ширину между панелями)
-  function fit() { const r = fitInner(); after?.(r); reportContent(); return r; }
+  function fit() {
+    if (!ready()) { memo = null; return null; }
+    const r = fitInner(); after?.(r); reportContent(); return r;
+  }
 
   // Где в окне лежит содержимое: панель по этому прямоугольнику увеличивает превью (таблица не всегда занимает всё окно)
   let contentSig = '';
@@ -573,10 +610,10 @@ export function createFitter({ root, levels, render, key = () => '', after = nul
     const r = root.getBoundingClientRect();
     if (r.width < 20 || r.height < 20) return;
     const box = { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
-    const sig = JSON.stringify(box);
+    const sig = JSON.stringify([widgetDesign,box]);
     if (sig === contentSig) return;
     contentSig = sig;
-    window.parent.postMessage({ svoyContent: box }, location.origin);
+    window.parent.postMessage({ svoyContent: box, svoyContentDesign: widgetDesign }, location.origin);
   }
 
   window.addEventListener('resize', () => fit.last && fit());
@@ -597,13 +634,13 @@ const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 
 export function fmtIrating(ir) {
-  if (!ir || ir <= 0) return '–';
+  if (!Number.isSafeInteger(ir) || ir <= 0) return '–';
   return ir >= 1000 ? (ir / 1000).toFixed(1) + 'k' : String(ir);
 }
 
 // 1234.5 -> "00:20:34"
 export function fmtClock(sec) {
-  if (sec == null || sec < 0) return '--:--:--';
+  if (!Number.isFinite(sec) || sec < 0) return '--:--:--';
   const s = Math.floor(sec);
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
   return [h, m, r].map((x) => String(x).padStart(2, '0')).join(':');
@@ -611,14 +648,14 @@ export function fmtClock(sec) {
 
 // 2700 -> "00:45m"
 export function fmtDuration(sec) {
-  if (sec == null) return '∞';
+  if (!Number.isFinite(sec)||sec<0) return '∞';
   const m = Math.round(sec / 60);
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}m`;
 }
 
 // 98.0217 -> "01:38.021"
 export function fmtLap(sec, dec = 3) {
-  if (!sec || sec <= 0) return dec ? `--:--.${'-'.repeat(dec)}` : '--:--';
+  if (!Number.isFinite(sec) || sec <= 0) return dec ? `--:--.${'-'.repeat(dec)}` : '--:--';
   if (dec === 0) {
     const t = Math.round(sec);
     return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
@@ -633,16 +670,18 @@ export const ARROW_UP = '<svg viewBox="0 0 10 10"><path d="M1 7 L5 2.5 L9 7" fil
 export const ARROW_DOWN = '<svg viewBox="0 0 10 10"><path d="M1 3 L5 7.5 L9 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 // showDelta: Relative показывает колонку дельты всегда (даже пустую), чтобы плашки были одной ширины
-export function iratingBadge(ir, delta, showDelta = delta != null) {
-  if (!showDelta) return `<span class="badge">${fmtIrating(ir)}</span>`;
-  let d = '';
-  if (delta) d = `${delta > 0 ? ARROW_UP : ARROW_DOWN}${Math.abs(delta)}`;
-  const cls = delta > 0 ? 'gain' : delta < 0 ? 'lose' : '';
-  return `<span class="badge with-delta">${fmtIrating(ir)}<span class="delta ${cls}">${d}</span></span>`;
+export function iratingBadge(ir,delta,showDelta=delta!=null,estimated=true){
+  if(!showDelta)return `<span class="badge">${fmtIrating(ir)}</span>`;
+  const known=Number.isFinite(delta)&&Number.isSafeInteger(ir)&&ir>0;
+  const d=known?`${estimated?'≈':''}${delta>0?ARROW_UP:delta<0?ARROW_DOWN:''}${Math.abs(delta)}`:'';
+  const cls=known&&delta>0?'gain':known&&delta<0?'lose':'';
+  return `<span class="badge with-delta">${fmtIrating(ir)}<span class="delta ${cls}"${known?' title="Projected iRating change if ranked (approximate, not official)"':''}>${d}</span></span>`;
 }
 
 export function licenseBadge(lic, mode = 'full') {
   if (!lic) return '';
   const m = mode === 'num' ? ' m-num' : mode === 'letter' ? ' m-letter' : '';
-  return `<span class="lic${m}" style="--lic:var(--lic-${lic.name === 'W' ? 'p' : esc(String(lic.name).toLowerCase())}, ${esc(lic.bgColor)});--lic-dark:var(--lic-${lic.name === 'W' ? 'p' : esc(String(lic.name).toLowerCase())}-d, ${esc(lic.darkBgColor)})"><span class="sr">${esc(lic.safetyRank)}</span><span class="letter">${esc(lic.name)}</span></span>`;
+  const exact=Number.isFinite(lic.safetyRating)&&lic.safetyRating>=0&&lic.safetyRating<=4.99?'Official license '+(lic.nativeClass??lic.name)+', Safety Rating '+lic.safetyRating.toFixed(2):null;
+  const accessible=exact?' role="img" title="'+esc(exact)+'" aria-label="'+esc(exact)+'"':'';
+  return `<span class="lic${m}"${accessible} style="--lic:var(--lic-${lic.name === 'W' ? 'p' : esc(String(lic.name).toLowerCase())}, ${esc(lic.bgColor)});--lic-dark:var(--lic-${lic.name === 'W' ? 'p' : esc(String(lic.name).toLowerCase())}-d, ${esc(lic.darkBgColor)})"><span class="sr">${esc(lic.safetyRank)}</span><span class="letter">${esc(lic.name)}</span></span>`;
 }

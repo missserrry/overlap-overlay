@@ -163,7 +163,6 @@ class LayoutState {
       relSchema: L.REL_SCHEMA,
       trafficSchema: L.TRAFFIC_SCHEMA,
       pitlimitSchema: L.PITLIMIT_SCHEMA,
-      srSchema: L.SR_SCHEMA,
       forecastSchema: L.FORECAST_SCHEMA,
       radarbarsSchema: L.RADARBARS_SCHEMA,
       paletteGroups: P.GROUPS,
@@ -189,8 +188,15 @@ class LayoutState {
     const touch = (l) => { l.updatedAt = new Date().toISOString(); };
     switch (a.type) {
       case 'app.set': {
-        for (const k of ['autoSwitch', 'locked', 'hiddenAll', 'demo', 'onlyWhenFocused', 'autoUpdate', 'lastSeenVersion', 'gameChosen']) if (k in a) this.cfg[k] = a[k];
-        if ('game' in a && L.GAMES[a.game]) {
+        if (typeof a.freezePitProgress === 'boolean' && this.cfg.freezePitProgress !== a.freezePitProgress) {
+          this.cfg.freezePitProgress = a.freezePitProgress;
+          logger.write('INFO', `[pit-freeze] настройка ${a.freezePitProgress ? 'включена' : 'выключена'}`);
+        }
+        for (const k of ['autoSwitch', 'locked', 'hiddenAll', 'onlyWhenFocused', 'autoUpdate', 'gameChosen']) if (typeof a[k] === 'boolean') this.cfg[k] = a[k];
+        if (['auto', 'on', 'off'].includes(a.demo)) this.cfg.demo = a.demo;
+        if (L.WIDGET_DESIGNS.includes(a.widgetDesign)) this.cfg.widgetDesign = a.widgetDesign;
+        if (typeof a.lastSeenVersion === 'string' || a.lastSeenVersion === null) this.cfg.lastSeenVersion = a.lastSeenVersion;
+        if ('game' in a && Object.hasOwn(L.GAMES,a.game)) {
           this.cfg.game = a.game;
           if (a.game === 'lmu' && !this.cfg.lmuInit) this.enableLmuDefaults();
         }
@@ -220,9 +226,15 @@ class LayoutState {
       }
       case 'layout.duplicate': {
         const src = this.layout(a.id);
-        if (!src) return;
+        if (!src || src.id === 'training') return;
         const copy = L.clone(src);
         copy.id = L.uid('layout');
+        // Overlay IDs are shared across variations within one layout, never across layouts.
+        const ids = new Map();
+        for (const list of [copy.overlays, ...Object.values(copy.variations || {}).map(v => v?.overlays)]) for (const o of list || []) {
+          if (!ids.has(o.id)) ids.set(o.id, L.uid(o.type));
+          o.id = ids.get(o.id);
+        }
         copy.name = `${src.name} (копия)`;
         copy.isDefault = false;
         this.layouts.splice(this.layouts.indexOf(src) + 1, 0, copy);
@@ -244,15 +256,15 @@ class LayoutState {
         if (!l) return;
         const p = a.patch || {};
         if (typeof p.name === 'string') l.name = p.name.trim() || l.name;
-        if (p.carFilter) l.carFilter = { type: p.carFilter.type, values: (p.carFilter.values || []).map(String).filter(Boolean) };
+        if (p.carFilter && ['all','car','category'].includes(p.carFilter.type) && Array.isArray(p.carFilter.values)) l.carFilter = { type: p.carFilter.type, values: p.carFilter.values.filter(x=>typeof x==='string').filter(Boolean) };
         if (Array.isArray(p.sessionTypes)) l.sessionTypes = p.sessionTypes.length ? p.sessionTypes : ['all'];
-        if (p.isDefault) this.layouts.forEach((x) => { x.isDefault = x === l; });
+        if (p.isDefault && l.id !== 'training') this.layouts.forEach((x) => { x.isDefault = x === l; });
         touch(l);
         break;
       }
       case 'layout.activate': {
         const l = this.layout(a.id);
-        if (!l) return;
+        if (!l || l.id === 'training') return;
         this.cfg.activeLayoutId = l.id;
         this.manual = { layoutId: l.id, key: this.simKey() };
         break;
@@ -267,8 +279,9 @@ class LayoutState {
       }
       case 'variation.enable': {
         const l = this.layout(a.layoutId);
-        if (!l || !L.VARIATIONS.includes(a.variation)) return;
+        if (!l || l.id === 'training' || !L.VARIATIONS.includes(a.variation)) return;
         l.variations = l.variations || {};
+        if (l.variations[a.variation]?.enabled) return;
         // как в Edge: вариант начинается с копии основного набора (те же id — окна не пересоздаются)
         l.variations[a.variation] = { enabled: true, overlays: L.clone(l.overlays) };
         this.panelSelection = { layoutId: l.id, variation: a.variation };
@@ -279,7 +292,7 @@ class LayoutState {
         const l = this.layout(a.layoutId);
         if (!l?.variations) return;
         delete l.variations[a.variation];
-        if (this.panelSelection?.variation === a.variation) this.panelSelection.variation = 'base';
+        if (this.panelSelection?.layoutId === l.id && this.panelSelection.variation === a.variation) this.panelSelection.variation = 'base';
         touch(l);
         break;
       }
@@ -310,11 +323,9 @@ class LayoutState {
           o.flagLayout = p.flagLayout;
           o.width = Math.round(o.height * (o.flagLayout === 'strip' ? 2 * 4 / 15 + 0.03 : 1));
         }
+        if (o.type === 'standings' && typeof p.statusBadges === 'boolean') o.statusBadges = p.statusBadges;
         if (typeof p.hideEmpty === 'boolean') o.hideEmpty = p.hideEmpty;
-        if (Number.isFinite(p.radarRange)) o.radarRange = Math.min(40, Math.max(8, p.radarRange));
-        if (Number.isFinite(p.radarIdle)) o.radarIdle = Math.min(1, Math.max(0, p.radarIdle));
-        if (typeof p.radarDist === 'boolean') o.radarDist = p.radarDist;
-        if (typeof p.radarClass === 'boolean') o.radarClass = p.radarClass;
+        if (o.type === 'radar') Object.assign(o,L.normalizeRadar(o,p));
         if (p.sectors && typeof p.sectors === 'object') o.sectors = L.normalizeSectors(o.sectors, p.sectors);
         if (p.traffic && typeof p.traffic === 'object') o.traffic = L.normalizeTraffic(o.traffic, p.traffic);
         if (p.standings && typeof p.standings === 'object') {
@@ -330,7 +341,6 @@ class LayoutState {
         if (p.sizes === null) o.sizes = {};
         else if (p.sizes && typeof p.sizes === 'object') o.sizes = L.normalizeSizes(o.sizes, p.sizes);
         if (p.pitlimit && typeof p.pitlimit === 'object') o.pitlimit = L.normalizePitlimit(o.pitlimit, p.pitlimit);
-        if (p.sr && typeof p.sr === 'object') o.sr = L.normalizeSr(o.sr, p.sr);
         if (p.forecast && typeof p.forecast === 'object') o.forecast = L.normalizeForecast(o.forecast, p.forecast);
         if (p.radarbars && typeof p.radarbars === 'object') o.radarbars = L.normalizeRadarbars(o.radarbars, p.radarbars);
         if (p.fuel && typeof p.fuel === 'object') o.fuel = L.normalizeFuel(o.fuel, p.fuel);

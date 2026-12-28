@@ -12,6 +12,7 @@ export const DEFS = {
   num:   { prio: 40, zone: 'main' },
   brand: { prio: 45, zone: 'main' },
   name:  { prio: 99, zone: 'main' },
+  status: { prio: 99, zone: 'main' }, // служебная ячейка Standings, перед лицензией
   lic:   { prio: 50, zone: 'main' },
   ir:    { prio: 60, zone: 'main' },
   delta: { prio: 10, zone: 'main' },
@@ -66,6 +67,7 @@ export function buildLevels(type, ids) {
 // переезжает на следующие три сектора. Трасса не длиннее трёх секторов — листать нечего, колонки держат последние значения.
 const SEC_SLOTS = 3, HOLD_MS = 3500, OUT_MS = 260, IN_MS = 320;
 let sv = { n: null, seq: -1, done: -1, page: 0, prev: null, flipAt: 0, pending: null, appear: new Map() };
+export function resetSecView(){sv={n:null,seq:-1,done:-1,page:0,prev:null,flipAt:0,pending:null,appear:new Map()};}
 export function secView(info, now = Date.now()) {
   if (!info || !(info.count > 1)) return null;
   const N = info.count, pages = Math.ceil(N / SEC_SLOTS), paged = N > SEC_SLOTS;
@@ -143,9 +145,21 @@ export function setDecimals(obj) {
 const dec = (id) => { const n = Number(decimals[id]); return Number.isFinite(n) ? Math.min(Math.max(Math.round(n), 0), 3) : DEC_DEFAULT[id]; };
 
 const gapStandings = (g, d = 1) => {
-  if (!g || g.type === 'leader' || g.type === 'none') return '-';
-  return g.type === 'laps' ? `${g.value}L` : g.value.toFixed(d);
+  if (!g || !Number.isFinite(g.value)) return '—';
+  if (g.type === 'laps') return `${g.value}L`;
+  return g.type === 'time' ? `${g.estimated ? '≈' : ''}${g.value.toFixed(d)}` : '—';
 };
+
+// Relative показывает временной интервал вдоль трассы; метры не подменяют секунды при потере данных.
+function gapRelative(r, ctx) {
+  const known = Number.isFinite(r.gap) && r.gap >= 0;
+  const value = known ? `${r.estimated ? '≈' : ''}${r.gap.toFixed(dec('gap'))} с` : '—';
+  const title = [r.isPlayer ? 'Ваша машина' : `Машина ${r.behind ? 'сзади' : 'впереди'}`,
+    known ? (r.estimated ? 'Интервал по оценке' : 'Временной интервал') : 'Нет данных об интервале'];
+  if (!r.isPlayer && Number.isFinite(r.distanceM) && r.distanceM >= 0) title.push(`${Math.round(r.distanceM)} м по трассе`);
+  const laps = ctx.lapLabel && r.lapDiff ? `<small class="lapn">${r.lapDiff > 0 ? '+' : '−'}${Math.abs(r.lapDiff)}L</small>` : '';
+  return `<span class="gap${ctx.wideGap ? ' wide' : ''}" title="${esc(title.join(' · '))}">${laps}${value}</span>`;
+}
 
 const side = (id, cls, html) => `<span class="sc ${cls}" style="--w:${DEFS[id].w}em">${html}</span>`;
 
@@ -173,6 +187,26 @@ const zoomWrap = (id, html) => {
 };
 
 // ctx: { showDelta, kind, overlay } — row r берётся из модели оверлея
+const STATUS_BADGES = [
+  ['dq', 'DQ', 'Дисквалификация'],
+  ['black', 'PEN', 'Чёрный флаг — штраф; тип SG/DT в данных не указан'],
+  ['furled', '', 'Slowdown / предупреждение (свёрнутый чёрный флаг)'],
+  ['repair', '', 'Требуется ремонт (repair)'],
+];
+function statusMark(id, text, title) {
+  const mark = id === 'repair'
+    ? '<i class="status-repair-dot" aria-hidden="true"></i>'
+    : text ? `<span class="status-text" aria-hidden="true">${esc(text)}</span>` : '';
+  return `<span class="${id === 'out' ? 'status-out' : `status-badge status-${id}`}" role="img" title="${title}" aria-label="${title}">${mark}</span>`;
+}
+function statusBadges(status) {
+  if (!status) return '';
+  const active = STATUS_BADGES.filter(([id]) => status[id]);
+  const title = esc(active.map(([, , title]) => title).join(' · '));
+  return active.slice(0, 1)
+    .map(([id, text]) => statusMark(id, text, title)).join('');
+}
+
 export const cellHtml = (id, r, ctx) => zoomWrap(id, cellRaw(id, r, ctx));
 function cellRaw(id, r, ctx) {
   switch (id) {
@@ -201,20 +235,26 @@ function cellRaw(id, r, ctx) {
     case 'pitTime': {      // секунды на питлейне при последнем стопе; пусто — стопа ещё не было или чужой класс
       const t = r.pitTime;
       if (t == null || !Number.isFinite(t)) return side('pitTime', 'pt-v', '');
-      return side('pitTime', 'pt-v', t >= 100 ? `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}` : t.toFixed(dec('pitTime')));
+      const seconds = Math.round(t);
+      return side('pitTime', 'pt-v', t >= 100 ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : t.toFixed(dec('pitTime')));
     }
     case 'pitLap': return side('pitLap', 'pl-v', r.pitLap != null ? `L${r.pitLap}` : '');
     case 'tire': return side('tire', 'tire-v', r.tire ? tireHtml(r.tire) : '');
     case 'cls': return `<span class="ctag" style="--cls:${esc(r.classColor)}" title="${esc(r.className)}">${esc((r.className || '').slice(0, 5))}</span>`;
     case 'num': return `<span class="num">${esc(r.number)}</span>`;
     case 'brand': return brandHtml(r.brand);
-    case 'name': return `<span class="stripe" style="--cls:${esc(r.classColor)}"></span><span class="name">${esc(r.name)}</span>`;
+    case 'name': {
+      return `<span class="stripe" style="--cls:${esc(r.classColor)}"></span><span class="name"><span class="name-text">${esc(r.name)}</span></span>`;
+    }
+    case 'status': {
+      if (ctx.overlay !== 'standings' || ctx.statusBadges === false) return '';
+      const flags = STATUS_BADGES.filter(([id]) => r.status?.[id]).map(([, , title]) => title);
+      const out = r.isOutLap ? statusMark('out', 'OUT', esc(['Круг выезда', ...flags].join(' · '))) : null;
+      return `<span class="status-slot">${out ?? statusBadges(r.status)}</span>`;
+    }
     case 'lic': return licenseBadge(r.license, licMode);
-    case 'ir': return iratingBadge(r.irating, r.iratingDelta, ctx.showDelta);
-    case 'gap':
-      return ctx.overlay === 'relative'
-        ? `<span class="gap${ctx.wideGap ? ' wide' : ''}">${ctx.lapLabel && r.lapDiff ? `<small class="lapn">${r.lapDiff > 0 ? '+' : '−'}${Math.abs(r.lapDiff)}L</small>` : ''}${r.gap.toFixed(dec('gap'))}</span>`
-        : side('gap', 'gap-v', gapStandings(r.gap, dec('gap')));
+    case 'ir': return iratingBadge(r.irating,r.iratingDelta,ctx.showDelta,r.iratingEstimated!==false);
+    case 'gap': return ctx.overlay === 'relative' ? gapRelative(r, ctx) : side('gap', 'gap-v', gapStandings(r.gap, dec('gap')));
     case 'int': return side('int', 'int-v', gapStandings(r.int, dec('int')));
     case 'last': return side('last', 'last-v', fmtLap(r.lastLap, dec('last')));
     case 'best': return side('best', `best${r.isFastest ? ' fastest' : ''}`, fmtLap(r.bestLap, dec('best')));

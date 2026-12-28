@@ -4,6 +4,7 @@ const path = require('path');
 const { app, BrowserWindow, ipcMain, dialog, screen, shell } = require('electron');
 const logger = require('./logger');
 const { TelemetryLibrary } = require('../telemetry/files/library');
+const { normalizeTelemetry } = require('./telemetrySettings');
 
 let win = null;
 let lib = null;
@@ -23,7 +24,7 @@ function library() {
 // Сохранённое положение — только если оно ещё попадает на один из мониторов
 function savedBounds() {
   const b = ctx.cfg.telemetryWindow;
-  if (!b || !b.width || !b.height) return null;
+  if (!b || !['x','y','width','height'].every(k=>Number.isFinite(b[k])) || b.width<960 || b.height<620 || b.width>10000 || b.height>10000) return null;
   const visible = screen.getAllDisplays().some(({ workArea: w }) => b.x < w.x + w.width - 80 && b.x + b.width > w.x + 80 && b.y >= w.y - 10 && b.y < w.y + w.height - 80);
   return visible ? b : null;
 }
@@ -54,8 +55,10 @@ function openTelemetry() {
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#0E0F11', symbolColor: '#8A9099', height: 40 },
     show: false,
-    webPreferences: { preload: path.join(__dirname, 'telemetryPreload.js') },
+    webPreferences: { preload: path.join(__dirname, 'telemetryPreload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (event) => event.preventDefault());
   logger.attachWindow(win, 'телеметрия');
   win.loadURL(`http://127.0.0.1:${ctx.port}/telemetry/`);
   win.once('ready-to-show', () => {
@@ -79,31 +82,56 @@ function openTelemetry() {
 
 function initTelemetry({ port, cfg }) {
   ctx = { port, cfg };
-  ipcMain.handle('tlm-library', () => library().list());
-  ipcMain.handle('tlm-rescan', () => { library().scan(); return true; });
-  ipcMain.handle('tlm-lap', (_e, file, lap) => library().lap(file, lap));
-  ipcMain.handle('tlm-track', (_e, file) => library().track(file));
-  ipcMain.handle('tlm-import', (_e, paths) => library().importFiles(Array.isArray(paths) ? paths.filter((p) => typeof p === 'string') : []));
-  ipcMain.handle('tlm-remove-ref', (_e, file) => library().removeRef(String(file)));
-  ipcMain.handle('tlm-pick', async () => {
+  const authorized = (e) => {
+    if (!win || win.isDestroyed() || e.sender !== win.webContents || !e.senderFrame ||
+        e.senderFrame !== win.webContents.mainFrame) return false;
+    try {
+      const url = new URL(e.senderFrame.url);
+      return url.origin === 'http://127.0.0.1:' + ctx.port && url.pathname === '/telemetry/';
+    } catch { return false; }
+  };
+  const handle = (channel, fn) => ipcMain.handle(channel,(e,...args)=>{
+    if (!authorized(e)) throw new Error('Invalid telemetry window');
+    return fn(e,...args);
+  });
+  const readFile = (file) => {
+    if (!library().isLibraryFile(file)) throw new Error('Telemetry file is not in the library');
+    return file;
+  };
+  handle('tlm-library', () => library().list());
+  handle('tlm-rescan', () => { library().scan(); return true; });
+  handle('tlm-lap', (_e, file, lap) => {
+    if (!Number.isInteger(lap) || lap < 0) throw new Error('Invalid lap');
+    return library().lap(readFile(file), lap);
+  });
+  handle('tlm-track', (_e, file) => library().track(readFile(file)));
+  handle('tlm-import', (_e, paths) => library().importFiles(Array.isArray(paths) ? paths.filter((p) => typeof p === 'string') : []));
+  handle('tlm-remove-ref', (_e,file) => {
+    if (typeof file !== 'string') return false;
+    const active=ctx.cfg.training?.ref?.file;
+    if (active && path.resolve(active).toLowerCase()===path.resolve(file).toLowerCase()) return false;
+    return library().removeRef(file);
+  });
+  handle('tlm-pick', async () => {
     const r = await dialog.showOpenDialog(win, {
       title: 'Добавить телеметрию', properties: ['openFile', 'multiSelections'],
       filters: [{ name: 'Телеметрия и архивы с ней', extensions: ['ibt', 'duckdb', 'ld', 'zip', '7z', 'rar'] }],
     });
     return r.canceled ? { added: [], skipped: [] } : library().importFiles(r.filePaths);
   });
-  ipcMain.handle('tlm-open-folder', (_e, which) => {
+  handle('tlm-open-folder', (_e, which) => {
     const d = library().list().dirs;
-    const dir = which === 'refs' ? d.refs : which === 'lmu' ? d.lmu[0] : d.iracing;
+    const dir = which === 'refs' ? d.refs : which === 'lmu' ? d.lmu[0] : which === 'iracing' ? d.iracing : null;
     if (dir) { require('fs').mkdirSync(dir, { recursive: true }); shell.openPath(dir); }
     return !!dir;
   });
   // игра из панели (iRacing или LMU): окно показывает телеметрию только этой игры
-  ipcMain.handle('tlm-settings', () => ({ ...(ctx.cfg.telemetry || {}), game: ctx.cfg.game === 'lmu' ? 'lmu' : 'iracing' }));
+  handle('tlm-settings', () => ({ ...normalizeTelemetry(ctx.cfg.telemetry), game: ctx.cfg.game === 'lmu' ? 'lmu' : 'iracing' }));
   ipcMain.on('tlm-settings-set', (_e, patch) => {
-    if (!patch || typeof patch !== 'object') return;
-    const { game, ...rest } = patch;
-    ctx.cfg.telemetry = { ...(ctx.cfg.telemetry || {}), ...rest };
+    if (!authorized(_e) || !patch || typeof patch !== 'object' || Array.isArray(patch)) return;
+    const rest = {};
+    for (const k of ['lineMode','lineModeB','trackWidth','width','widths','workspace']) if (Object.hasOwn(patch,k)) rest[k]=patch[k];
+    ctx.cfg.telemetry = { ...normalizeTelemetry(ctx.cfg.telemetry), ...normalizeTelemetry(rest) };
     ctx.cfg.save();
   });
 }

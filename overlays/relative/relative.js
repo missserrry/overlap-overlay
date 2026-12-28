@@ -1,6 +1,8 @@
-import { connect, setupPage, createFitter, esc, fmtIrating, fmtClock, fmtDuration, onColumnsChange, onSizesChange, onDecimalsChange, onLicModeChange, onRelChange } from '/common/overlay.js';
+import { getDesign, onDesignChange, connect, setupPage, createFitter, esc, fmtIrating, fmtClock, fmtDuration, onColumnsChange, onSizesChange, onDecimalsChange, onLicModeChange, onRelChange } from '/common/overlay.js';
+import { ledgerRow, readableLevel, projectionNotice } from '/common/hud-presentation.js';
 import { buildLevels, cellHtml, currentColumns, onColumns, rowScale, setColumns, setSizes, setDecimals, setLicMode, sizesKey } from '/common/columns.js';
 import { fitBar, initHf, renderBar } from '/common/hf.js';
+import {tableReceiver} from '/common/table-freshness.js';
 
 setupPage();
 const $ = (id) => document.getElementById(id);
@@ -16,7 +18,7 @@ rebuildLevels();
 
 let model = null;
 const hf = initHf('relative', () => { if (model?.rows?.length) { fitter.invalidate(); fitter.fit(); } });
-const fitter = createFitter({ root: panel, levels, render, minRows: 3, key: sizesKey, after: () => { fitBar($('hdr')); fitBar($('foot')); } });
+const fitter = createFitter({ root: panel, levels, render, minRows: 3, ready: () => !!model?.rows?.length, key: sizesKey, chooseLevel: args => getDesign()==='redesign' ? readableLevel(args) : 0, after: () => { fitBar($('hdr')); fitBar($('foot')); } });
 onColumns(() => { rebuildLevels(); fitter.invalidate(); if (model?.rows?.length) fitter.fit(); });
 onColumnsChange(setColumns);
 // Оформление: круговые обводкой или заливкой, подписи кругов, мигание угрозы
@@ -32,22 +34,26 @@ onSizesChange((s) => { if (setSizes(s)) { fitter.invalidate(); if (model?.rows?.
 onLicModeChange((m) => { if (setLicMode(m)) { fitter.invalidate(); if (model?.rows?.length) fitter.fit(); } });
 onDecimalsChange((d) => { if (setDecimals(d)) { fitter.invalidate(); if (model?.rows?.length) fitter.fit(); } }); // после onColumns: колонки из адреса приходят сразу
 
-connect('relative', (msg) => {
-  model = msg.data;
-  if (!model || !model.rows?.length) { panel.classList.add('hidden'); return; }
-  panel.classList.remove('hidden');
-  fitter.fit();
+const receiver=tableReceiver(next=>{
+  const changed=!!model?.stale!==!!next?.stale;
+  model=next;const stale=$('stale');if(stale)stale.hidden=!model?.stale;
+  if(!model||!model.rows?.length){panel.classList.add('hidden');$('rows').innerHTML='';renderBar($('hdr'),hf.ids('header'),null);renderBar($('foot'),hf.ids('footer'),null);return;}
+  panel.classList.remove('hidden');if(changed)fitter.invalidate();fitter.fit();
 });
+onDesignChange(() => { fitter.invalidate(); if(model?.rows?.length) fitter.fit(); });
+connect('relative',receiver.push);setInterval(()=>receiver.expire(),100);
 
 function render(level, rows) {
   const m = model;
+  if (!m?.rows?.length) return;
+  projectionNotice(panel, levels, level, getDesign()==='redesign');
   rowScale(level.cols);
-  renderBar($('hdr'), hf.ids('header'), m.info);
-  renderBar($('foot'), hf.ids('footer'), m.info);
+  renderBar($('hdr'),hf.ids('header'),m.info);
+  renderBar($('foot'),hf.ids('footer'),m.info);
 
   // колонка «Класс» нужна, только когда в списке больше одного класса
   const shown = pickRows(m.rows, rows);
-  const multi = new Set(m.rows.map((r) => r.classColor)).size > 1;
+  const multi = new Set(m.rows.map((r) => r.classId ?? (r.className || r.classColor)).filter((id) => id != null)).size > 1;
   const cols = multi ? level.cols : level.cols.filter((id) => id !== 'cls');
   const lv = cols === level.cols ? level : { ...level, cols };
   // общая ширина ячейки отрыва, если у кого-то есть подпись круга: столбец остаётся ровным
@@ -73,8 +79,15 @@ function rowHtml(r, m, level, wide) {
   if (r.onPitRoad) cls.push('pit');
   if (r.lapState === 'ahead') cls.push('lap-ahead');
   if (r.lapState === 'behind') cls.push('lap-behind');
-  // угроза: машина на круг впереди вас догоняет сзади и уже близко
-  if (rel.pulse && r.lapState === 'ahead' && r.behind && r.gap < rel.pulseSec) cls.push('threat');
+  // Близкая машина на круг впереди вас находится сзади; неизвестный интервал не равен нулю.
+  if (!m.stale && m.ownAvailable!==false && r.estimated!==true && rel.pulse && r.lapState === 'ahead' && r.behind && Number.isFinite(r.gap) && r.gap >= 0 && r.gap < rel.pulseSec) cls.push('threat');
   const ctx = { overlay: 'relative', showDelta: level.cols.includes('delta') && m.kind === 'race', wideGap: wide, lapLabel: rel.label };
+  if(getDesign()==='redesign'){
+    const ids=level.cols.filter(id=>id!=='delta');
+    const get=id=>ids.includes(id)?cellHtml(id,r,ctx):'';
+    const meta=ids.filter(id=>!['pos','name','gap','pit'].includes(id)).map(id=>cellHtml(id,r,ctx)).join('');
+    const pit=r.onPitRoad?cellHtml('pit',r,ctx):'';
+    return ledgerRow(cls,get('pos'),get('name'),meta,pit,get('gap'));
+  }
   return `<div class="${cls.join(' ')}">${level.cols.filter((id) => id !== 'delta').map((id) => cellHtml(id, r, ctx)).join('')}</div>`;
 }

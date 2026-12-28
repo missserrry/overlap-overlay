@@ -1,0 +1,26 @@
+/* 0.18.0 Redesign: accepted local HUD design; Classic native CSS is untouched. */
+html[data-design="redesign"]{--v-hair:rgba(222,229,234,.18);--v-grid:rgba(222,229,234,.12);--v-muted:var(--text-dim,#b1bbc3);--v-deep:rgb(var(--bg-rgb) / min(1,var(--bg-a)));--v-corner:6px;--v-key:#e2b93b;}
+html[data-design="redesign"] :is(.pd,.absw,.bz,.bt,.pl){isolation:isolate;background:none;border-radius:0;text-shadow:none;}
+html[data-design="redesign"] :is(.pd,.absw,.bz,.bt,.pl)::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--v-deep);clip-path:polygon(0 0,calc(100% - var(--v-corner)) 0,100% var(--v-corner),100% 100%,var(--v-corner) 100%,0 calc(100% - var(--v-corner)));pointer-events:none;}
+html[data-design="redesign"] :is(.pd b,.bz .dist b,.bz .spd b,.bt .vals b,.bt .vals .me,.pl .spd b){font-family:"Montserrat",sans-serif;font-variant-numeric:tabular-nums;font-weight:600;}
+/* Pedals: actual scaleY fill unchanged; semantic labels + atomic percentages, matching Dash bars. */
+html[data-design="redesign"] .pd{gap:calc(var(--fs,12px)*.40);padding:calc(var(--fs,12px)*.54);color:var(--text);border-top:1px solid var(--v-hair);border-bottom:1px solid var(--v-hair);}
+html[data-design="redesign"] .pd .barcol{gap:.32em;min-width:0;}
+html[data-design="redesign"] .pd .barcol::before{display:block;color:var(--v-muted);text-align:center;font-family:"Montserrat",sans-serif;font-weight:700;font-size:.61em;line-height:1;letter-spacing:0;white-space:nowrap;content:"";}
+html[data-design="redesign"] .pd .barcol[data-col="clutch"]::before{content:"СЦЕП";}
+html[data-design="redesign"] .pd .barcol[data-col="brake"]::before{content:"ТОРМ";}
+html[data-design="redesign"] .pd .barcol[data-col="throttle"]::before{content:"ГАЗ";}
+html[data-design="redesign"] .pd .pedal{border-radius:1px;background:rgba(255,255,255,.07);border:1px solid var(--v-hair);}
+html[data-design="redesign"] .pd .pedal i{border-radius:0;}
+html[data-design="redesign"] .pd .pedal::before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:repeating-linear-gradient(to top,transparent 0,transparent calc(25% - 1px),rgba(255,255,255,.20) calc(25% - 1px),rgba(255,255,255,.20) 25%);}
+html[data-design="redesign"] .pd .pedal::after{z-index:2;border-radius:0;box-shadow:inset 0 0 0 .19em #fff;}
+html[data-design="redesign"] .pd b{white-space:nowrap;font-size:.96em;letter-spacing:-.04em;}
+html[data-design="redesign"] .pd b::after{content:"%";font-family:"Montserrat",sans-serif;font-size:.60em;font-weight:600;letter-spacing:0;margin-inline-start:.06em;color:var(--v-muted);}
+html[data-design="redesign"] .pd .barcol[title="Нет данных"] b::after{content:none;}
+@media(max-width:100px){
+html[data-design="redesign"] .pd{padding:4px;gap:3px}
+html[data-design="redesign"] .pd .barcol::before{font-size:clamp(7px,9vw,9px)}
+html[data-design="redesign"] .pd .barcol[data-col="clutch"]::before{content:"С";}
+html[data-design="redesign"] .pd .barcol[data-col="brake"]::before{content:"Т";}
+html[data-design="redesign"] .pd .barcol[data-col="throttle"]::before{content:"Г";}
+}

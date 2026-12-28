@@ -54,3 +54,12 @@
 
 /* нижняя плашка — пункты как у шапки и подвала таблиц */
 .dash .foot { align-self: stretch; height: 1.7em; padding: 0 1em; border-radius: 0.9em; background: var(--bg); border: 1px solid var(--border); font-size: 0.8em; justify-content: center; gap: 1.3em; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dots.blink i.on { animation: none; }
+  /* Classic still shows the current gear, pedal arc and lit LEDs without motion. */
+  html[data-design="classic"] .ring .tbi,
+  html[data-design="classic"] .ring .gear { animation: none !important; }
+  html[data-design="classic"] .ring .path,
+  html[data-design="classic"] .dots i { transition: none !important; }
+}

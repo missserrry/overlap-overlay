@@ -1,7 +1,7 @@
 // Чтение телеметрии iRacing из общей памяти (Local\IRSDKMemMapFileName) через koffi, без компиляции.
 // Формат заголовков — из официального irsdk_defines.h.
 const koffi = require('koffi');
-const { parseSessionInfo } = require('./sessionInfo');
+const { parseSessionInfo, decodeSessionBytes } = require('./sessionInfo');
 
 const MEM_MAP_NAME = 'Local\\IRSDKMemMapFileName';
 const FILE_MAP_READ = 0x0004;
@@ -132,7 +132,7 @@ class IRacingSdk {
 
     // Свежая сессионная информация (YAML), перечитываем только при изменении счётчика
     if (h.sessionInfoUpdate !== this.sessionInfoUpdate) {
-      const raw = latin1(this.copy(h.sessionInfoOffset, h.sessionInfoLen), 0, h.sessionInfoLen);
+      const raw = decodeSessionBytes(this.copy(h.sessionInfoOffset, h.sessionInfoLen));
       const parsed = parseSessionInfo(raw);
       if (parsed) {
         this.session = parsed;
@@ -200,11 +200,5 @@ function cString(bytes, start, max) {
   return Buffer.from(bytes.subarray(start, end)).toString('latin1');
 }
 
-function latin1(bytes, start, len) {
-  let end = start;
-  const stop = start + len;
-  while (end < stop && bytes[end] !== 0) end++;
-  return Buffer.from(bytes.subarray(start, end)).toString('latin1');
-}
 
 module.exports = { IRacingSdk };

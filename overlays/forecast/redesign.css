@@ -1,0 +1,154 @@
+/* Approved forecast presentation; scoped, no model logic. */
+:where(html[data-design="redesign"]) .fc{background:var(--bg);color:var(--text);border-radius:.20em;box-shadow:inset 0 0 0 1px var(--border);text-shadow:none;font-variant-numeric:tabular-nums;min-width:0}
+:where(html[data-design="redesign"]) .fc{clip-path:polygon(0 0,calc(100% - .42em) 0,100% .42em,100% 100%,0 100%)}
+:where(html[data-design="redesign"]) .fc .top{font-weight:600;letter-spacing:.025em;color:var(--text-dim);text-transform:uppercase}
+:where(html[data-design="redesign"]) .fc .pct{font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:0}
+:where(html[data-design="redesign"]) .fc{gap:.42em;padding:.54em .62em}
+:where(html[data-design="redesign"]) .fc .top{font-size:.76em;letter-spacing:0;line-height:1.0;gap:.3em}
+:where(html[data-design="redesign"]) .fc .top .ico{width:1.15em;height:1.15em;margin-right:.35em}
+:where(html[data-design="redesign"]) .fc .head{white-space:normal;display:flex;flex-direction:column;gap:.1em;line-height:1.1;min-width:0;font-size:1em}
+:where(html[data-design="redesign"]) .fc .head .lead{font-size:1.12em;font-weight:700;color:var(--c);white-space:normal}
+:where(html[data-design="redesign"]) .fc .head .detail{font-size:.88em;font-weight:600;line-height:1.15;color:var(--text);white-space:normal;overflow-wrap:normal}
+:where(html[data-design="redesign"]) .fc .none{white-space:normal;font-size:.95em;line-height:1.18}
+:where(html[data-design="redesign"]) .fc .strip{display:grid;grid-template-columns:repeat(var(--cells,5),minmax(0,1fr));gap:0;align-items:stretch}
+:where(html[data-design="redesign"]) .fc .cell{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;gap:.18em;padding:.28em .14em;border-radius:0;background:transparent;border-left:1px solid var(--border)}
+:where(html[data-design="redesign"]) .fc .cell:first-child{border-left:0}
+:where(html[data-design="redesign"]) .fc .cell.now{background:rgba(255,255,255,.065);box-shadow:inset 0 2px var(--player-strong)}
+:where(html[data-design="redesign"]) .fc .when{font-size:max(.72em,8px);font-weight:600;line-height:1.05;letter-spacing:0;white-space:nowrap;text-transform:none;color:var(--text-dim)}
+:where(html[data-design="redesign"]) .fc .clk{font-size:max(.66em,7.5px);white-space:nowrap}
+:where(html[data-design="redesign"]) .fc .sky .ico{width:1.35em;height:1.35em}
+:where(html[data-design="redesign"]) .fc .rain{width:72%;height:.32em;min-height:3px;border-radius:1px;background:rgba(255,255,255,.10);order:3}
+:where(html[data-design="redesign"]) .fc .rain i{height:100%;width:var(--prob,0%);left:0;right:auto;bottom:0;border-radius:1px;transition:width 300ms linear}
+:where(html[data-design="redesign"]) .fc .pct{order:2;font-size:1.25em;line-height:1.03;white-space:nowrap;font-weight:700}
+:where(html[data-design="redesign"]) .fc .tmp{order:4;font-size:.83em;white-space:nowrap}
+@media(max-width:280px){
+:where(html[data-design="redesign"]) .fc{padding:.37em .42em;gap:.26em}
+:where(html[data-design="redesign"]) .fc .top{font-size:max(.70em,8px)}
+:where(html[data-design="redesign"]) .fc .head{gap:.06em}
+:where(html[data-design="redesign"]) .fc .head .lead{font-size:1.02em}
+:where(html[data-design="redesign"]) .fc .head .detail{font-size:max(.80em,9px);line-height:1.1}
+:where(html[data-design="redesign"]) .fc .cell{padding:.23em .10em;gap:.13em}
+:where(html[data-design="redesign"]) .fc .when{font-size:max(.69em,7.7px)}
+:where(html[data-design="redesign"]) .fc .sky .ico{width:1.14em;height:1.14em}
+:where(html[data-design="redesign"]) .fc .pct{font-size:1.13em}
+:where(html[data-design="redesign"]) .fc .tmp{font-size:max(.76em,8.5px)}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .strip{grid-template-columns:repeat(4,minmax(0,1fr));row-gap:.20em}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell{display:grid;grid-template-columns:minmax(0,1fr) max-content;grid-template-areas:'when when' 'pct sky' 'rain rain' 'tmp clk';gap:.10em .12em;justify-items:start;align-items:center;padding:.15em .19em;border-bottom:1px solid var(--border)}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell .when{grid-area:when}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell .pct{grid-area:pct}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell .sky{grid-area:sky}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell .rain{grid-area:rain;width:100%;height:.23em}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell .tmp{grid-area:tmp}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell .clk{grid-area:clk;font-size:max(.58em,6.8px);justify-self:end}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell:nth-child(4n+1){border-left:0}
+}
+@media(max-width:190px){
+:where(html[data-design="redesign"]) .fc:not([data-many="true"]) .strip{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:.18em}
+:where(html[data-design="redesign"]) .fc:not([data-many="true"]) .cell:nth-child(3n+1){border-left:0}
+}
+@media(prefers-reduced-motion:reduce){
+:where(html[data-design="redesign"]) .fc .rain i{transition:none!important}
+}
+@media(max-width:80px){
+:where(html[data-design="redesign"]) .fc{padding:1px;gap:1px}
+:where(html[data-design="redesign"]) .fc .top,:where(html[data-design="redesign"]) .fc .head,:where(html[data-design="redesign"]) .fc .none{display:none}
+:where(html[data-design="redesign"]) .fc .strip,:where(html[data-design="redesign"]) .fc[data-many="true"] .strip{grid-template-columns:1fr;gap:0}
+:where(html[data-design="redesign"]) .fc .strip .cell:nth-child(n+2){display:none}
+:where(html[data-design="redesign"]) .fc .cell,:where(html[data-design="redesign"]) .fc[data-many="true"] .cell{display:flex;flex-direction:column;gap:1px;padding:0;align-items:center}
+:where(html[data-design="redesign"]) .fc .sky,:where(html[data-design="redesign"]) .fc .rain,:where(html[data-design="redesign"]) .fc .clk,:where(html[data-design="redesign"]) .fc .tmp{display:none}
+:where(html[data-design="redesign"]) .fc .when{font-size:7px}
+:where(html[data-design="redesign"]) .fc .pct{font-size:9px}
+:where(html[data-design="redesign"]) .fc .strip:after{content:'…';font-size:7px;line-height:1;text-align:right;color:var(--text-dim)}
+}
+@media(max-width:80px){
+:where(html[data-design="redesign"]) .fc .strip,:where(html[data-design="redesign"]) .fc[data-many="true"] .strip,:where(html[data-design="redesign"]) .fc:not([data-many="true"]) .strip{grid-template-columns:minmax(0,1fr)!important;row-gap:0}
+:where(html[data-design="redesign"]) .fc .cell,:where(html[data-design="redesign"]) .fc[data-many="true"] .cell{min-width:0;align-items:center}
+:where(html[data-design="redesign"]) .fc .when{font-size:clamp(6px,22vw,7.5px)}
+}
+@media(min-width:81px){
+:where(html[data-design="redesign"]) .fc[data-many="true"] .strip{grid-template-columns:repeat(4,minmax(0,1fr));row-gap:.20em}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell{display:grid;grid-template-columns:minmax(0,1fr) max-content;grid-template-areas:'when when' 'pct sky' 'rain rain' 'tmp clk';gap:.12em .20em;justify-items:start;align-items:center;padding:.18em .24em;border-bottom:1px solid var(--border)}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell:nth-child(4n+1){border-left:0}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell .when{grid-area:when;line-height:1.12;min-width:max-content;white-space:nowrap}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell .pct{grid-area:pct;line-height:1.10;white-space:nowrap;min-width:max-content}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell .sky{grid-area:sky}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell .rain{grid-area:rain;width:100%;height:.25em}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell .tmp{grid-area:tmp;line-height:1.12;white-space:nowrap;min-width:max-content}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell .clk{grid-area:clk;line-height:1.12;white-space:nowrap;justify-self:end}
+}
+@media(min-width:81px) and (max-width:210px){
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.12em;padding:.13em .10em}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell .when{font-size:max(.71em,8.5px);line-height:1.18;order:0}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell .clk{font-size:max(.68em,8px);line-height:1.18;order:1}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell .sky{order:2}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell .sky .ico{width:.92em;height:.92em}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell .pct{font-size:max(1.05em,11px);line-height:1.15;order:3}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell .rain{height:.24em;order:4;width:88%}
+:where(html[data-design="redesign"]) .fc[data-many="true"] .cell .tmp{font-size:max(.76em,8.5px);line-height:1.18;order:5}
+}
+:where(html[data-design="redesign"]) .fc[data-projected]{padding:4px;gap:3px}
+:where(html[data-design="redesign"]) .fc[data-projected] .top{font-size:9px;min-height:10px;justify-content:space-between;align-items:center;gap:3px}
+:where(html[data-design="redesign"]) .fc[data-projected] .top>span:first-child{white-space:nowrap;min-width:0}
+:where(html[data-design="redesign"]) .fc[data-projected] .fc-more{font-size:8px;line-height:1.15;letter-spacing:0;white-space:nowrap;text-transform:none;color:var(--text-dim);flex:none;font-weight:600}
+:where(html[data-design="redesign"]) .fc[data-projected] .head{gap:1px;line-height:1.12}
+:where(html[data-design="redesign"]) .fc[data-projected] .head .lead{font-size:11px;line-height:1.12}
+:where(html[data-design="redesign"]) .fc[data-projected] .head .detail{font-size:8.5px;line-height:1.12}
+:where(html[data-design="redesign"]) .fc[data-projected] .strip{grid-template-columns:repeat(var(--shown,4),minmax(0,1fr));row-gap:0}
+:where(html[data-design="redesign"]) .fc[data-projected="1"]{--shown:1}
+:where(html[data-design="redesign"]) .fc[data-projected="2"]{--shown:2}
+:where(html[data-design="redesign"]) .fc[data-projected="3"]{--shown:3}
+:where(html[data-design="redesign"]) .fc[data-projected="4"]{--shown:4}
+:where(html[data-design="redesign"]) .fc[data-projected] .cell{display:grid;grid-template-columns:minmax(0,1fr) max-content;grid-template-areas:'when when' 'clk clk' 'pct sky' 'rain rain' 'tmp tmp';justify-items:center;align-content:center;align-items:center;gap:1px 2px;padding:1px 1px;border-bottom:0}
+:where(html[data-design="redesign"]) .fc[data-projected] .cell[hidden]{display:none}
+:where(html[data-design="redesign"]) .fc[data-projected] .cell .when{font-size:8.5px;line-height:1.12;grid-area:when;white-space:nowrap;min-width:max-content}
+:where(html[data-design="redesign"]) .fc[data-projected] .cell .clk{font-size:8px;line-height:1.12;grid-area:clk;justify-self:center;white-space:nowrap}
+:where(html[data-design="redesign"]) .fc[data-projected] .cell .pct{font-size:11.5px;line-height:1.12;grid-area:pct;white-space:nowrap;min-width:max-content}
+:where(html[data-design="redesign"]) .fc[data-projected] .cell .sky{grid-area:sky}
+:where(html[data-design="redesign"]) .fc[data-projected] .cell .sky .ico{width:8px;height:8px}
+:where(html[data-design="redesign"]) .fc[data-projected] .cell .rain{grid-area:rain;width:88%;height:2px;min-height:2px}
+:where(html[data-design="redesign"]) .fc[data-projected] .cell .tmp{font-size:8.5px;line-height:1.12;grid-area:tmp;white-space:nowrap;min-width:max-content}
+@media(max-width:130px){
+:where(html[data-design="redesign"]) .fc[data-projected] .top>span:first-child .ico{display:none}
+:where(html[data-design="redesign"]) .fc[data-projected] .fc-more{font-size:7.5px}
+}
+:where(html[data-design="redesign"]) .fc .obs{font-size:.70em;line-height:1.18;color:var(--text-dim);white-space:normal;overflow-wrap:normal}
+:where(html[data-design="redesign"]) .fc .more{font-size:max(.82em,8px);white-space:nowrap;letter-spacing:0;text-transform:none}
+:where(html[data-design="redesign"]) .fc .cell.unknown .pct{color:var(--text-dim)}
+:where(html[data-design="redesign"]) .fc .rain i{height:100%!important;width:var(--prob,0%)}
+:where(html[data-design="redesign"]) .fc[data-projected] .obs{font-size:8px;line-height:1.12}
+:where(html[data-design="redesign"]) .fc[data-projected] .head .detail{font-size:8.5px;line-height:1.12}
+:where(html[data-design="redesign"]) .fc[data-projected] .more{font-size:8px}
+:where(html[data-design="redesign"]) .fc[data-projected] .cell .when{font-size:8px}
+:where(html[data-design="redesign"]) .fc[data-projected] .cell .pct{font-size:11.5px}
+
+/* Redesign uses the same exact F4.1 data, including observed S/F rain and WET permit. */
+:where(html[data-design="redesign"]) .fc[data-projected] .top{justify-content:space-between}
+:where(html[data-design="redesign"]) .fc[data-projected] .obs{font-size:7.8px;line-height:1.13}
+:where(html[data-design="redesign"]) .fc[data-projected] .head .lead{font-size:10px;line-height:1.14}
+:where(html[data-design="redesign"]) .fc[data-projected] .head .detail{font-size:8.5px;line-height:1.13}
+:where(html[data-design="redesign"]) .fc[data-projected] .cell .pct{font-size:11.5px;line-height:1.12}
+:where(html[data-design="redesign"]) .fc[data-projected] .cell .when{font-size:8px;line-height:1.12}
+@media(max-width:80px){
+ :where(html[data-design="redesign"]) .fc .obs{display:none}
+ :where(html[data-design="redesign"]) .fc.empty .none{display:block;font-size:0;line-height:1}
+ :where(html[data-design="redesign"]) .fc.empty .none::after{content:'?';font-size:10px;color:var(--text-dim)}
+}
+
+/* Dense compact: measured S/F + headline add a meaningful extra line in F4.1.
+   Keep the full eight in a four-by-two grid where whole atoms fit. */
+@media(min-width:211px) and (max-width:280px){
+ :where(html[data-design="redesign"]) .fc[data-many="true"]{padding:4px 5px;gap:2px}
+ :where(html[data-design="redesign"]) .fc[data-many="true"] .top{font-size:9px;line-height:1.08}
+ :where(html[data-design="redesign"]) .fc[data-many="true"] .obs{font-size:8px;line-height:1.10}
+ :where(html[data-design="redesign"]) .fc[data-many="true"] .head{flex-direction:row;align-items:baseline;flex-wrap:wrap;gap:1px 5px;line-height:1.10}
+ :where(html[data-design="redesign"]) .fc[data-many="true"] .head .lead{font-size:10px;line-height:1.10}
+ :where(html[data-design="redesign"]) .fc[data-many="true"] .head .detail{font-size:9px;line-height:1.10}
+ :where(html[data-design="redesign"]) .fc[data-many="true"] .strip{row-gap:1px}
+ :where(html[data-design="redesign"]) .fc[data-many="true"] .cell{padding:1px 2px;gap:1px 2px;grid-template-areas:'when when' 'pct sky' 'rain rain' 'tmp clk'}
+ :where(html[data-design="redesign"]) .fc[data-many="true"] .cell .when{font-size:8px;line-height:1.1;transform:translateY(-.8px)}
+ :where(html[data-design="redesign"]) .fc[data-many="true"] .cell .pct{font-size:11.5px;line-height:1.1;transform:translateY(.7px)}
+ :where(html[data-design="redesign"]) .fc[data-many="true"] .cell .clk{font-size:8px;line-height:1.12}
+ :where(html[data-design="redesign"]) .fc[data-many="true"] .cell .tmp{font-size:8px;line-height:1.12}
+ :where(html[data-design="redesign"]) .fc[data-many="true"] .cell .sky .ico{width:9px;height:9px}
+ :where(html[data-design="redesign"]) .fc[data-many="true"] .cell .rain{height:2px;min-height:2px}
+}

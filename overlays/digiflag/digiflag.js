@@ -1,8 +1,18 @@
 import { connect, setupPage, getFlagOpts, onFlagOpts } from '/common/overlay.js';
+import { timingReceiver } from '/common/timing-freshness.js';
 
 const params = setupPage();
 const FORCE = params.get('force'); // ?force=safety — показать флаг принудительно (для проверки и предпросмотра)
 const box = document.getElementById('flagbox');
+const badge = document.getElementById('flagcode');
+const shortCode = badge.querySelector('.flag-code-short');
+const longCode = badge.querySelector('.flag-code-long');
+// Accessible names for all flags; extra badges only for indistinguishable solid-colour signals.
+const NAMES = {
+  green: 'Зелёный флаг', blue: 'Синий флаг', white: 'Белый флаг', red: 'Красный флаг', yellow: 'Жёлтый флаг',
+  debris: 'Флаг мусора на трассе', safety: 'Машина безопасности', repair: 'Требуется ремонт', black: 'Чёрный флаг', disqualify: 'Дисквалификация', checkered: 'Клетчатый флаг',
+};
+const CODES = { green: ['З', 'ЗЕЛ'], blue: ['С', 'СИН'], white: ['Б', 'БЕЛ'], red: ['К', 'КР'] };
 
 const COLOR = { Y: 'var(--flag-y, #ffe600)', W: 'var(--flag-w, #f4f4f4)', R: 'var(--flag-r, #ff2a1f)', G: 'var(--flag-g, #21d63a)', B: 'var(--flag-b, #2a74ff)', O: 'var(--flag-o, #ff6a10)' };
 
@@ -91,6 +101,7 @@ function buildPanels() {
     box.appendChild(el);
     panels.push({ el, leds, w, h });
   }
+  box.appendChild(badge);
   layout = getFlagOpts().layout;
   size();
   paint();
@@ -113,6 +124,20 @@ function size() {
 function paint() {
   const hide = getFlagOpts().hide && !flag;
   box.classList.toggle('gone', hide);
+  const name = flag ? NAMES[flag] : null;
+  if (name) {
+    box.removeAttribute('aria-hidden');
+    if (box.getAttribute('aria-label') !== name) box.setAttribute('aria-label', name);
+  } else {
+    box.setAttribute('aria-hidden', 'true');
+    box.removeAttribute('aria-label');
+  }
+  const code = flag ? CODES[flag] : null;
+  badge.hidden = !code;
+  if (code && shortCode.textContent !== code[0]) {
+    shortCode.textContent = code[0];
+    longCode.textContent = code[1];
+  }
   const frames = flag ? FLAGS[flag] : null;
   const fn = frames ? frames[frame % frames.length] : null;
   for (const { el, leds, w, h } of panels) {
@@ -122,7 +147,6 @@ function paint() {
       const c = fn ? fn(x, y, w, h) : null;
       if (c === 'K') { led.className = 'black'; } else if (c) { led.className = 'on'; led.style.setProperty('--c', COLOR[c]); glow ||= COLOR[c]; } else { led.className = ''; }
     });
-    el.classList.toggle('black-flag', flag === 'black');
     el.style.setProperty('--glow', glow ? `color-mix(in srgb, ${glow} 45%, transparent)` : 'transparent');
   }
 }
@@ -130,9 +154,11 @@ function paint() {
 setInterval(() => { frame++; paint(); }, 500);
 onFlagOpts(() => { if (getFlagOpts().layout !== layout) buildPanels(); else paint(); });
 window.addEventListener('resize', size);
-connect('digiflag', (msg) => {
-  const id = FORCE || msg.data?.flag;
+const receiver=timingReceiver(m=>{
+  const id=FORCE||m?.flag;
   const next = id && FLAGS[id] ? id : null;
   if (next !== flag) { flag = next; frame = 0; paint(); }
 });
+connect('digiflag',receiver.push);setInterval(()=>receiver.expire(),100);
+if(FORCE)flag=FLAGS[FORCE]?FORCE:null;
 buildPanels();

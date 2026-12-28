@@ -12,10 +12,17 @@ export function projector(lat0, lon0, alt0 = 0) {
 // Круг из главного процесса → готовый к проигрыванию: позиции, курс, монотонная дистанция
 export function prepareLap(raw, proj) {
   const n = raw.t.length;
+  const dist = new Float32Array(n);
+  for (let i = 0; i < n; i++) dist[i] = Math.max(i ? dist[i - 1] : 0, raw.dist[i]);
+  const time = raw.lap?.time ?? raw.t[n - 1];
+  // При отсутствии достоверных координат круг доступен для графиков, но без выдуманной карты.
+  const geo = proj && raw.lat?.length === n && raw.lon?.length === n && raw.meta?.available?.gps !== false
+    && raw.lat.every(Number.isFinite) && raw.lon.every(Number.isFinite);
+  if (!geo) return { ...raw, n, pos: null, head: null, dist, time, end: raw.t[n - 1] };
   const pos = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
     pos[i * 3] = proj.x(raw.lon[i]);
-    pos[i * 3 + 1] = raw.alt ? raw.alt[i] - proj.alt0 : 0;
+    pos[i * 3 + 1] = Number.isFinite(raw.alt?.[i]) ? raw.alt[i] - proj.alt0 : 0;
     pos[i * 3 + 2] = proj.z(raw.lat[i]);
   }
   // GPS LMU может колебаться между отсчётами. Сглаживаем только геометрию
@@ -49,7 +56,7 @@ export function prepareLap(raw, proj) {
   // курс: в iRacing — канал YawNorth (куда смотрит машина, ровно и с заносом; 0 — север, по часовой);
   // в LMU — по направлению движения (±0,2 с: GPS у неё 10 Гц); на месте — прежний
   const head = new Float32Array(n);
-  if (raw.yaw) {
+  if (raw.yaw?.length === n && raw.yaw.every(Number.isFinite)) {
     for (let i = 0; i < n; i++) head[i] = raw.yaw[i];
   } else {
     const w = Math.max(3, Math.round((raw.meta?.hz || 60) * 0.5));
@@ -61,16 +68,13 @@ export function prepareLap(raw, proj) {
       head[i] = last;
     }
   }
-  const dist = new Float32Array(n);
-  for (let i = 0; i < n; i++) dist[i] = Math.max(i ? dist[i - 1] : 0, raw.dist[i]);
-  const time = raw.lap.time ?? raw.t[n - 1];
   return { ...raw, n, pos, head, dist, time, end: raw.t[n - 1] };
 }
 
 // Машина и линия круга — на полотне трассы: высота из осевой трассы в той же точке круга. Иначе линия на виражах
 // и в наклонах местами уходила под полотно (высота круга и средняя осевая расходятся на десятки сантиметров)
 export function snapToTrack(lap, tr) {
-  if (!tr?.pts || !tr.length) return lap;
+  if (!lap?.pos || !tr?.pts || !tr.length) return lap;
   const n = tr.n, step = tr.length / n;
   for (let i = 0; i < lap.n; i++) {
     const x = Math.max(0, lap.dist[i]) / step;
@@ -104,18 +108,26 @@ export function stateAt(lap, t) {
   const i = search(lap.t, t);
   const j = Math.min(lap.n - 1, i + 1);
   const f = lap.t[j] > lap.t[i] ? Math.min(1, Math.max(0, (t - lap.t[i]) / (lap.t[j] - lap.t[i]))) : 0;
-  const mix = (a) => (a ? a[i] + (a[j] - a[i]) * f : 0);
+  const mix = (a) => {
+    const u = a?.[i], v = a?.[j];
+    if (f === 0) return Number.isFinite(u) ? u : null;
+    if (f === 1) return Number.isFinite(v) ? v : null;
+    return Number.isFinite(u) && Number.isFinite(v) ? u + (v - u) * f : null;
+  };
+  const gear = lap.gear?.[f < 0.5 ? i : j];
   const p = lap.pos;
   return {
     i, t,
-    x: p[i * 3] + (p[j * 3] - p[i * 3]) * f,
-    y: p[i * 3 + 1] + (p[j * 3 + 1] - p[i * 3 + 1]) * f,
-    z: p[i * 3 + 2] + (p[j * 3 + 2] - p[i * 3 + 2]) * f,
-    head: lerpAngle(lap.head[i], lap.head[j], f),
+    x: p ? p[i * 3] + (p[j * 3] - p[i * 3]) * f : null,
+    y: p ? p[i * 3 + 1] + (p[j * 3 + 1] - p[i * 3 + 1]) * f : null,
+    z: p ? p[i * 3 + 2] + (p[j * 3 + 2] - p[i * 3 + 2]) * f : null,
+    head: lap.head ? lerpAngle(lap.head[i], lap.head[j], f) : null,
     dist: mix(lap.dist), speed: mix(lap.speed), thr: mix(lap.thr), brk: mix(lap.brk), clu: mix(lap.clu),
-    steer: mix(lap.steer), rpm: mix(lap.rpm), gear: lap.gear[f < 0.5 ? i : j],
+    steer: mix(lap.steer), rpm: mix(lap.rpm), gear: Number.isFinite(gear) ? gear : null,
   };
 }
+
+export const coversDist = (lap, d) => !!lap?.dist?.length && Number.isFinite(d) && d >= lap.dist[0] && d <= lap.dist[lap.n - 1];
 
 // Время, за которое круг дошёл до дистанции d (для дельты «на той же точке трассы»)
 export function timeAtDist(lap, d) {
@@ -127,8 +139,8 @@ export function timeAtDist(lap, d) {
 }
 
 export const fmtLap = (s) => {
-  if (s == null || !Number.isFinite(s)) return '—';
-  const m = Math.floor(s / 60);
-  const r = s - m * 60;
+  if (!Number.isFinite(s) || s < 0) return '—';
+  const ms = Math.round(s * 1000);
+  const m = Math.floor(ms / 60000), r = (ms % 60000) / 1000;
   return `${m}:${r.toFixed(3).padStart(6, '0')}`;
 };

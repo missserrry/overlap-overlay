@@ -23,3 +23,4 @@ html, body { height: 100%; }
 .fc .pct { font-size: 0.95em; color: var(--text); line-height: 1; }
 .fc .cell.hi .pct { color: var(--rj-danger, #ff3b30); }
 .fc .tmp { font-size: 0.8em; color: var(--text-dim); line-height: 1; }
+.fc .obs { color:var(--text-dim); font-size:.66em; line-height:1.15; } .fc .head,.fc .none { white-space:normal; overflow-wrap:anywhere; } .fc .when,.fc .clk,.fc .pct,.fc .tmp { white-space:nowrap; } .fc .more { margin-left:auto; flex:none; color:var(--text); } .fc .more[hidden] { display:none; }

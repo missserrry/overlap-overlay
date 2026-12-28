@@ -204,6 +204,7 @@ const markerMaterial = (shift) => new THREE.ShaderMaterial({
 // События круга: начало торможения (тормоз держится дольше 0,15 с), минимум скорости до газа, первое нажатие газа после поворота
 function lapEvents(lap) {
   const out = [];
+  if (!lap.brk?.every(Number.isFinite) || !lap.thr?.every(Number.isFinite)) return out;
   const hz = lap.n / Math.max(1, lap.end || 1);
   const hold = Math.max(2, Math.round(hz * 0.15));
   let i = 1;
@@ -384,6 +385,7 @@ export class TrackScene {
   setTrack(tr) {
     this.clearObj(this.track);
     this.track = null;
+    this.trackData = null;
     if (!tr) return;
     const grp = new THREE.Group();
     const hw = (a, k) => (typeof a === 'number' ? a : a[k]);
@@ -422,11 +424,12 @@ export class TrackScene {
     this.clearObj(this.lines[key]);
     this.clearObj(this.marks[key]);
     this.lines[key] = this.marks[key] = null;
-    if (!lap) return;
-    const zone = (i) => (lap.brk[i] > PEDAL_ON ? 2 : lap.thr[i] > PEDAL_ON ? 1 : 0);
+    if (!lap?.pos) return;
+    const zone = (i) => (!Number.isFinite(lap.brk?.[i]) || !Number.isFinite(lap.thr?.[i]) ? 3 : lap.brk[i] > PEDAL_ON ? 2 : lap.thr[i] > PEDAL_ON ? 1 : 0);
     const thr = new THREE.Color(ZONE.thr), coast = new THREE.Color(ZONE.coast), red = new THREE.Color(ZONE.brk), trail = new THREE.Color(ZONE.trail);
     const zoneColor = (i, c) => {
       const z = zone(i);
+      if (z === 3) return c.setHex(0x747b83);
       if (z === 2) return c.copy(trail).lerp(red, Math.min(1, lap.brk[i] / 0.6));
       return c.copy(z === 1 ? thr : coast);
     };

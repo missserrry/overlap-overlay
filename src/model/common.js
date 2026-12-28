@@ -3,15 +3,15 @@ const { brandInfo } = require('./brands');
 
 // Переменные телеметрии, которые читаем каждый тик
 const TELEMETRY_VARS = [
-  'PlayerCarIdx', 'CamCarIdx', 'SessionNum', 'SessionTime', 'SessionTimeRemain', 'SessionTimeTotal',
+  'PlayerCarIdx', 'CamCarIdx', 'Lap', 'LapCompleted', 'LapDistPct', 'PlayerTrackSurface', 'OnPitRoad', 'SessionNum', 'SessionTime', 'SessionTimeRemain', 'SessionTimeTotal',
   'SessionLapsRemainEx', 'SessionLapsTotal', 'SessionState', 'IsOnTrack', 'IsInGarage', 'IsReplayPlaying',
-  'PlayerCarMyIncidentCount', 'PlayerCarDriverIncidentCount', 'LoadNumTextures',
+  'PlayerCarMyIncidentCount', 'PlayerCarDriverIncidentCount', 'LoadNumTextures', 'PlayerCarTowTime', 'PitSvFlags',
   'CarIdxLapDistPct', 'CarIdxLap', 'CarIdxLapCompleted', 'CarIdxEstTime', 'CarIdxPosition',
   'CarIdxClassPosition', 'CarIdxF2Time', 'CarIdxBestLapTime', 'CarIdxLastLapTime',
-  'CarIdxOnPitRoad', 'CarIdxTrackSurface', 'CarIdxClass', 'CarIdxTireCompound',
+  'CarIdxOnPitRoad', 'CarIdxTrackSurface', 'CarIdxClass', 'CarIdxTireCompound', 'CarIdxSessionFlags',
   'AirTemp', 'TrackTempCrew', 'TrackTemp', 'TrackWetness', 'Precipitation', 'RelativeHumidity', 'FogLevel', 'WindDir', 'WindVel',
   'SessionTimeOfDay', 'LapDeltaToBestLap', 'FuelLevel', 'OilTemp', 'WaterTemp', 'dcBrakeBias', 'DisplayUnits', 'YawNorth', 'SessionFlags', 'CarLeftRight',
-  'LapDeltaToBestLap_OK', 'LapDeltaToSessionLastlLap', 'LapDeltaToSessionLastlLap_OK', 'LapDeltaToSessionLastLap', 'LapDeltaToSessionLastLap_OK', 'FuelUsePerHour', 'PitSvFuel', 'LapCurrentLapTime', 'LapBestLapTime', 'LapLastLapTime', 'LapDeltaToSessionBestLap', 'LapDeltaToSessionBestLap_OK', 'LapDeltaToOptimalLap', 'LapDeltaToOptimalLap_OK',
+  'LapDeltaToBestLap_OK', 'LapDeltaToSessionLastlLap', 'LapDeltaToSessionLastlLap_OK', 'LapDeltaToSessionLastLap', 'LapDeltaToSessionLastLap_OK', 'FuelUsePerHour', 'FuelLevelPct', 'PitSvFuel', 'LapCurrentLapTime', 'LapBestLap', 'LapBestLapTime', 'LapLastLapTime', 'LapDeltaToSessionBestLap', 'LapDeltaToSessionBestLap_OK', 'LapDeltaToOptimalLap', 'LapDeltaToOptimalLap_OK',
   'Gear', 'RPM', 'Speed', 'Throttle', 'Brake', 'Clutch', 'SteeringWheelAngle', 'BrakeABSactive', 'ShiftIndicatorPct', 'EngineWarnings',
 ];
 
@@ -34,11 +34,19 @@ function hexColor(value, fallback = '#ffffff') {
 }
 
 function parseLicense(licString) {
-  // "A 3.70" или "PWC 4.99"
-  const [cls = 'R', sr = '0.00'] = String(licString || '').trim().split(/\s+/);
-  const letter = cls === 'PWC' ? 'P' : cls.charAt(0).toUpperCase();
-  const [bg, dark] = LICENSE_COLORS[letter] || LICENSE_COLORS.R;
-  return { name: letter, safetyRank: (Math.floor((Number(sr) || 0) * 10 + 1e-6) / 10).toFixed(1), bgColor: bg, darkBgColor: dark };
+  // Native LicString carries the actual class and safety rating; absence or
+  // malformed values are not a Rookie zero. iRacing SR ranges 0.00..4.99.
+  if(typeof licString!=='string')return null;
+  const match=licString.trim().match(/^(R|D|C|B|A|PWC|P|WC|W)\s+(\d(?:\.\d{1,2})?)$/i);
+  if(!match)return null;
+  const rank=Number(match[2]);if(!Number.isFinite(rank)||rank<0||rank>4.99)return null;
+  const raw=match[1].toUpperCase(),letter=raw==='PWC'?'P':raw==='WC'?'W':raw;
+  const [bg,dark]=LICENSE_COLORS[letter];
+  return {name:letter,nativeClass:raw,safetyRating:rank,safetyRank:(Math.floor(rank*10+1e-6)/10).toFixed(1),bgColor:bg,darkBgColor:dark};
+}
+function validIrating(x){
+  if(typeof x==='string'&&/^\d+$/.test(x.trim()))x=Number(x);
+  return Number.isSafeInteger(x)&&x>0?x:null;
 }
 
 // Длина трассы в метрах из WeekendInfo.TrackLength ("5.91 km" или "3.67 mi"); null, если не разобрать
@@ -59,9 +67,12 @@ function driverIndex(session) {
   const map = new Map();
   const drivers = session?.DriverInfo?.Drivers || [];
   for (const d of drivers) {
-    if (d.CarIsPaceCar || d.IsSpectator) continue;
+    if(d.CarIsPaceCar===true||d.CarIsPaceCar===1||d.IsSpectator===true||d.IsSpectator===1||!Number.isSafeInteger(d.CarIdx)||d.CarIdx<0)continue;
     map.set(d.CarIdx, {
       carIdx: d.CarIdx,
+      userId: Number.isSafeInteger(d.UserID) && d.UserID > 0 ? d.UserID : Number.isSafeInteger(d.DriverUserID) && d.DriverUserID > 0 ? d.DriverUserID : null,
+      vehicleId: Number.isSafeInteger(d.NativeVehicleID) && d.NativeVehicleID>=0 ? d.NativeVehicleID : null,
+      nativeCarId: Number.isSafeInteger(d.CarID) && d.CarID>=0 ? d.CarID : null,
       name: String(d.UserName ?? '').trim(),
       team: String(d.TeamName ?? '').trim(),
       number: String(d.CarNumber ?? ''),
@@ -70,8 +81,10 @@ function driverIndex(session) {
       classColor: hexColor(d.CarClassColor),
       classRelSpeed: Number(d.CarClassRelSpeed) || 0,
       classEstLap: Number(d.CarClassEstLapTime) || 0,
-      irating: Number(d.IRating) || 0,
+      irating: validIrating(d.IRating),
       license: parseLicense(d.LicString),
+      isAI: d.CarIsAI===true||d.CarIsAI===1||d.IsAI===true||d.IsAI===1,
+      carId: String(d.CarPath || '').trim(),
       brand: brandInfo(d.CarPath, d.CarScreenName),
     });
   }
@@ -136,16 +149,17 @@ function simContext(snap) {
 }
 
 function strengthOfField(iratings) {
-  const list = iratings.filter((x) => x > 0);
-  if (!list.length) return 0;
+  const list = iratings.map(validIrating);
+  if (!list.length || list.some(x=>x==null)) return null;
   const br = 1600 / Math.LN2;
-  const sum = list.reduce((s, r) => s + Math.exp(-r / br), 0);
-  return Math.round(br * Math.log(list.length / sum));
+  const floor=Math.min(...list);
+  const sum=list.reduce((s,r)=>s+Math.exp(-(r-floor)/br),0);
+  return Math.round(floor+br*Math.log(list.length/sum));
 }
 
 module.exports = {
   TELEMETRY_VARS, driverIndex, currentSession, sessionKind, sessionLetter, parseSessionTime,
-  referenceCar, strengthOfField, formatIrating, trackLengthM, hexColor, simContext, tireNames, tireInfo, LICENSE_COLORS,
+  referenceCar, strengthOfField, validIrating, parseLicense, formatIrating, trackLengthM, hexColor, simContext, tireNames, tireInfo, LICENSE_COLORS,
 };
 
 // Шины: индекс состава из телеметрии (CarIdxTireCompound) + названия составов из YAML (DriverInfo.DriverTires)

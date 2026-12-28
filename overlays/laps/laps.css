@@ -13,3 +13,8 @@ html, body { height: 100%; }
 .laps .cell small { font-size: 0.6em; letter-spacing: 0.08em; color: var(--text-dim); line-height: 1; }
 .laps .cell b { font-size: 1em; line-height: 1.1; }
 .laps .na { color: var(--text-dim); }
+
+/* Постоянный слот исключает сдвиг цифр при появлении значка грязного прошлого круга. */
+.laps .cell .v { display: inline-flex; align-items: center; gap: 0.25em; }
+.laps .warn-slot { display: inline-flex; align-items: center; justify-content: center; width: 0.8em; height: 0.8em; flex: none; }
+.laps .ico.warn { width: 0.8em; height: 0.8em; color: var(--sec-warn, #fbbf24); }

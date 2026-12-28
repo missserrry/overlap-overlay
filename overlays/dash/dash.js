@@ -1,6 +1,7 @@
-import { connect, setupPage, getFixedScale, onScaleChange, onDashChange, cssVar } from '/common/overlay.js';
-import { fitBar, initHf, renderBar } from '/common/hf.js';
+import { connect, setupPage, getFixedScale, onScaleChange, onDashChange, cssVar, getDesign, onDesignChange } from '/common/overlay.js';
+import { fitBar, initHf, renderBar,createFieldHf } from '/common/hf.js';
 import { absLatch } from '/common/pedals.js';
+import { timingReceiver } from '/common/timing-freshness.js';
 
 setupPage();
 const root = document.getElementById('dash');
@@ -15,12 +16,13 @@ const DEFAULTS = {
   'graph.seconds': 10, 'graph.thick': 2, 'graph.throttle': true, 'graph.brake': true, 'graph.clutch': false, 'graph.steer': false, 'graph.grid': true, 'graph.fill': false, 'graph.abs': true,
 };
 let cfg = { ...DEFAULTS };
-let model = null;
+let model = null,fieldHf=null;
 let refs = {};
 let arcGeom = null;
 
 const hf = initHf('dash', () => { if (model) { render(); fitScale(); } });
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+const pedalValue = (v) => Number.isFinite(v) ? clamp(v, 0, 1) : null;
 // цвета ламп как у RaceLab: светло-зелёная, оранжевая, красная; голубая — ограничитель питлейна
 const LED = { 1: '#90ee90', 2: 'orange', 4: 'red', 5: '#0fe9ff' };
 
@@ -45,8 +47,8 @@ function build() {
     if (c['blocks.dots']) parts.push(`<div class="dots ${c['dots.shape'] === 'bar' ? 'bars' : ''}" data-dots>${'<i></i>'.repeat(c['dots.count'])}</div>`);
     if (c['blocks.speed'] || c['blocks.rpm']) {
       parts.push(`<div class="nums ${c.labels ? '' : 'nolabels'}">`);
-      if (c['blocks.speed']) parts.push(`<div>${c.labels ? '<small data-unit>KPH</small>' : ''}<b data-speed>0</b></div>`);
-      if (c['blocks.rpm']) parts.push(`<div>${c.labels ? '<small>RPM</small>' : ''}<b data-rpm>0</b></div>`);
+      if (c['blocks.speed']) parts.push(`<div>${c.labels ? '<small data-unit>KPH</small>' : ''}<b data-speed>–</b></div>`);
+      if (c['blocks.rpm']) parts.push(`<div>${c.labels ? '<small>RPM</small>' : ''}<b data-rpm>–</b></div>`);
       parts.push('</div>');
     }
     parts.push('</div>');
@@ -54,7 +56,7 @@ function build() {
   if (c['blocks.graph']) parts.push('<div class="trace"><canvas data-graph></canvas></div>');
   if (c['blocks.bars'] && !c['bars.out']) {   // bars.out: столбики вынесены в отдельный оверлей Pedals
     parts.push('<div class="bars-wrap">' + [['clutch', 'var(--d-clu, #f5c342)'], ['brake', 'var(--d-brk, #ff3b30)'], ['throttle', 'var(--d-thr, #2ee34a)']]
-      .map(([k, col]) => `<div class="barcol" data-col="${k}"><div class="pedal"><i style="--c:${col}" data-bar="${k}"></i></div><b data-val="${k}">0</b></div>`).join('') + '</div>');
+      .map(([k, col]) => `<div class="barcol" data-col="${k}"><div class="pedal"><i style="--c:${col}" data-bar="${k}"></i></div><b data-val="${k}">–</b></div>`).join('') + '</div>');
   }
   if (c['blocks.pos']) parts.push('<div class="dpos" data-pos>P–</div>');
   parts.push('</div>');
@@ -68,6 +70,7 @@ function build() {
     bars: Object.fromEntries([...root.querySelectorAll('[data-bar]')].map((e) => [e.dataset.bar, e])),
     vals: Object.fromEntries([...root.querySelectorAll('[data-val]')].map((e) => [e.dataset.val, e])),
   };
+  if(refs.dots)refs.dots.style.setProperty('--combined-count',String(refs.dots.children.length));
   fitScale();
 }
 
@@ -76,8 +79,9 @@ function build() {
 // (обороты − начало зоны) / длина зоны больше её номера / N. Границы зон берём у машины или по своим процентам.
 function limits(m) {
   const sl = m.sl || {};
-  const red = sl.redline || sl.last || 8000;
-  if (cfg['dots.source'] === 'custom' || sl.first == null || sl.shift == null || sl.last == null) {
+  const red = Number.isFinite(sl.redline)&&sl.redline>0?sl.redline:Number.isFinite(sl.last)&&sl.last>0?sl.last:null;
+  if (cfg['dots.source'] === 'custom' || !(sl.first>0&&sl.shift>sl.first&&sl.last>sl.shift)) {
+    if(red==null)return null;
     const lo = red * cfg['dots.from'] / 100, hi = red * cfg['dots.to'] / 100, step = (hi - lo) / 3;
     return { green: lo, orange: lo + step, red: lo + 2 * step, max: hi, blink: hi };
   }
@@ -86,7 +90,8 @@ function limits(m) {
 function ledStates(m, n) {
   const out = [];
   if (cfg['dots.pit'] && m.pitLimiter) return Array(n).fill(5);
-  const L = limits(m), per = n / 3, rpm = m.rpm ?? 0;
+  const L = limits(m), per = n / 3, rpm = m.rpm;
+  if(!L||!Number.isFinite(rpm))return Array(n).fill(0);
   for (const [from, to, color] of [[L.green, L.orange, 1], [L.orange, L.red, 2], [L.red, L.max, 4]]) {
     for (let i = 0; i < per; i++) out.push(rpm >= to ? color : (rpm - from) / Math.max(to - from, 1) > i / per ? color : 0);
   }
@@ -98,9 +103,9 @@ const samples = [];
 let lastGear = null;
 const absHeld = absLatch();
 
-function render() {
+function render(animate=false) {
   const m = model;
-  if (!m) { root.classList.add('hidden'); return; }
+  if (!m) { if(refs.foot)renderBar(refs.foot,hf.ids('footer'),null);root.classList.add('hidden');return; }
   root.classList.remove('hidden');
   if (refs.gear) {
     const g = m.gear;
@@ -108,19 +113,24 @@ function render() {
     refs.gear.classList.toggle('neutral', g === 0);
     if (g !== lastGear) {                       // смена передачи: перезапускаем анимации (у RaceLab это remount по key)
       lastGear = g;
-      for (const el of [refs.tbi, refs.gear]) { if (!el) continue; const base = el === refs.tbi ? 'tbi' : 'gear'; el.className = base + (el === refs.gear && g === 0 ? ' neutral' : ''); void el.offsetWidth; }
+      for (const el of [refs.tbi, refs.gear]) { if (!el) continue; const base = el === refs.tbi ? 'tbi' : 'gear'; el.className = base + (el === refs.gear && g === 0 ? ' neutral' : ''); if(animate)void el.offsetWidth; }
       if (refs.tbi && g >= 1 && g <= 6) refs.tbi.classList.add(`g${g}`);
     }
+    if(refs.tbi&&g>=1&&g<=6)refs.tbi.classList.add(`g${g}`);
   }
   if (arcGeom && refs.thr) {
     const { C2, thr, brk } = arcGeom;
-    refs.thr.style.strokeDashoffset = `${(1 - clamp(m.throttle ?? 0, 0, 1) * thr.ratio) * C2}px`;
-    if (refs.brk) refs.brk.style.strokeDashoffset = `${(1 - clamp(m.brake ?? 0, 0, 1) * brk.ratio) * C2}px`;
+    for (const [el, g, key] of [[refs.thr, thr, 'throttle'], [refs.brk, brk, 'brake']]) {
+      if (!el) continue;
+      const v = pedalValue(m[key]);
+      el.style.visibility = v == null ? 'hidden' : '';
+      if (v != null) el.style.strokeDashoffset = `${(1 - v * g.ratio) * C2}px`;
+    }
   }
   if (refs.dots) {
     const n = refs.dots.children.length, st = ledStates(m, n);
     [...refs.dots.children].forEach((d, i) => { d.classList.toggle('on', !!st[i]); if (st[i]) d.style.setProperty('--c', LED[st[i]]); });
-    refs.dots.classList.toggle('blink', cfg['dots.blink'] && (m.rpm ?? 0) >= limits(m).blink);
+    refs.dots.classList.toggle('blink', !!(cfg['dots.blink']&&Number.isFinite(m.rpm)&&limits(m)&&m.rpm>=limits(m).blink));
   }
   if (refs.speed) {
     const mph = cfg.speedUnit === 'mph' || (cfg.speedUnit === 'auto' && m.imperial);
@@ -128,15 +138,22 @@ function render() {
     if (refs.unit) refs.unit.textContent = mph ? 'MPH' : 'KPH';
   }
   if (refs.rpm) refs.rpm.textContent = m.rpm == null ? '–' : cfg.rpmK ? (m.rpm / 1000).toFixed(1) : Math.round(m.rpm);
-  if (refs.pos) refs.pos.textContent = m.classPos ? `P${m.classPos}` : 'P–';
+  if(refs.pos){const p=fieldHf?fieldHf.info()?.classPos:m.classPos;refs.pos.textContent=p?`P${p}`:'P–';}
   for (const k of ['clutch', 'brake', 'throttle']) {
-    const v = clamp(m[k] ?? 0, 0, 1);
-    if (refs.bars[k]) refs.bars[k].style.transform = `scaleY(${v.toFixed(3)})`;
-    if (refs.vals[k]) refs.vals[k].textContent = Math.round(v * 100);
+    const v = pedalValue(m[k]);
+    if (refs.cols[k]) {
+      refs.cols[k].style.opacity = v == null ? '0.45' : '';
+      refs.cols[k].title = v == null ? 'Нет данных' : '';
+    }
+    if (refs.bars[k]) {
+      refs.bars[k].style.visibility = v == null ? 'hidden' : '';
+      if (v != null) refs.bars[k].style.transform = `scaleY(${v.toFixed(3)})`;
+    }
+    if (refs.vals[k]) refs.vals[k].textContent = v == null ? '–' : Math.round(v * 100);
   }
-  refs.cols.brake?.classList.toggle('abs', cfg['graph.abs'] && absHeld(m));
-  if (refs.foot) { renderBar(refs.foot, hf.ids('footer'), m.info); fitBar(refs.foot); }
-  samples.push({ t: performance.now(), throttle: m.throttle ?? 0, brake: m.brake ?? 0, clutch: m.clutch ?? 0, steer: m.steer ?? 0, abs: m.abs });
+  paintAbs();
+  if (refs.foot) { renderBar(refs.foot,hf.ids('footer'),fieldHf?fieldHf.info():m.info); fitBar(refs.foot); }
+
 }
 
 // ---------- график: перерисовка по таймеру (rAF засыпает, когда окно закрыто игрой) ----------
@@ -159,18 +176,28 @@ function drawGraph() {
   const pad = 4 * dpr, thick = cfg['graph.thick'] * dpr;
   for (const [key, col] of lines()) {
     if (!cfg[`graph.${key}`] || samples.length < 2) continue;
-    const val = (s) => (key === 'steer' ? clamp(0.5 + s.steer / 2 / Math.PI / 1.5 * 1, 0, 1) : s[key]);
-    const pts = samples.map((s) => [w - ((now - s.t) / span) * w, h - pad - val(s) * (h - 2 * pad)]);
-    if (cfg['graph.fill'] && key !== 'steer') {
-      c.beginPath(); c.moveTo(pts[0][0], h); pts.forEach(([x, y]) => c.lineTo(x, y)); c.lineTo(pts[pts.length - 1][0], h); c.closePath();
-      c.fillStyle = col + '30'; c.fill();
-    }
-    c.beginPath(); c.strokeStyle = col; c.lineWidth = thick; c.lineJoin = 'round'; c.lineCap = 'round';
-    pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
-    c.stroke();
-    if (key === 'brake' && cfg['graph.abs']) {   // ABS: белые штрихи по линии тормоза
+    const val = (s) => key === 'steer' ? clamp(0.5 + s.steer / 2 / Math.PI / 1.5, 0, 1) : s[key];
+    const pts = samples.map((s) => Number.isFinite(s[key])
+      ? [w - ((now - s.t) / span) * w, h - pad - val(s) * (h - 2 * pad)] : null);
+    // Разрывы телеметрии остаются разрывами: не соединяем соседние точки через неизвестное значение.
+    let segment = [];
+    const drawSegment = () => {
+      if (segment.length >= 2) {
+        if (cfg['graph.fill'] && key !== 'steer') {
+          c.beginPath(); c.moveTo(segment[0][0], h); segment.forEach(([x, y]) => c.lineTo(x, y)); c.lineTo(segment[segment.length - 1][0], h); c.closePath();
+          c.fillStyle = col + '30'; c.fill();
+        }
+        c.beginPath(); c.strokeStyle = col; c.lineWidth = thick; c.lineJoin = 'round'; c.lineCap = 'round';
+        segment.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+        c.stroke();
+      }
+      segment = [];
+    };
+    for (const point of pts) { if (point) segment.push(point); else drawSegment(); }
+    drawSegment();
+    if (key === 'brake' && cfg['graph.abs']) {   // ABS: белые штрихи только между известными точками тормоза
       c.strokeStyle = '#fff'; c.lineWidth = thick;
-      for (let i = 1; i < samples.length; i++) if (samples[i].abs && samples[i].brake > 0.05) { c.beginPath(); c.moveTo(pts[i - 1][0], pts[i - 1][1]); c.lineTo(pts[i][0], pts[i][1]); c.stroke(); }
+      for (let i = 1; i < samples.length; i++) if (pts[i - 1] && pts[i] && samples[i].abs && samples[i].brake > 0.05) { c.beginPath(); c.moveTo(pts[i - 1][0], pts[i - 1][1]); c.lineTo(pts[i][0], pts[i][1]); c.stroke(); }
     }
   }
 }
@@ -182,15 +209,55 @@ function fitScale() {
   const fixed = getFixedScale();
   const style = document.documentElement.style;
   style.setProperty('--scale', 1);
-  if (fixed != null) { style.setProperty('--scale', fixed.toFixed(4)); return; }
+  // Redesign uses responsive instrument lanes; user-selected fixed scale remains exact.
+  if(getDesign()==='redesign'){
+    if(fixed!=null){style.setProperty('--scale',fixed.toFixed(4));root.style.setProperty('--hud-dash-font',`${14*fixed}px`);}
+    else root.style.removeProperty('--hud-dash-font');
+    if(refs.foot)fitBar(refs.foot);
+    return;
+  }
+  root.style.removeProperty('--hud-dash-font');
   const nw = root.offsetWidth, nh = root.offsetHeight;
-  if (!nw || !nh) return;
-  style.setProperty('--scale', clamp(Math.min(W / nw, H / nh), 0.3, 4).toFixed(4));
+  // Classic's explicit scale is a preferred maximum, not permission to clip
+  // instruments outside their window. A hidden/no-data root is measured when it returns.
+  if (!nw || !nh || !(W>0) || !(H>0)) {
+    if (fixed != null) style.setProperty('--scale', fixed.toFixed(4));
+    return;
+  }
+  const preferred = fixed ?? 4;
+  let k=Math.min(preferred,W/nw,H/nh);
+  const applyScale=()=>style.setProperty('--scale',Math.max(.0001,k).toFixed(4));
+  applyScale();
+  // Intrinsic em sizes scale linearly except fixed borders and subpixel rounding.
+  // Validate actual rendered bounds and only reduce further where needed.
+  for(let i=0;i<3;i++){
+    const r=root.getBoundingClientRect();
+    if(!(r.width>0&&r.height>0)||r.right<=W+.25&&r.bottom<=H+.25)break;
+    const availableW=Math.max(0,W-r.left),availableH=Math.max(0,H-r.top);
+    const fit=Math.min(availableW/r.width,availableH/r.height);
+    if(!(fit>0&&fit<1))break;
+    k=Math.max(.0001,Math.floor(k*fit*10000)/10000);
+    applyScale();
+  }
+  if(refs.foot)fitBar(refs.foot);
 }
 
-onDashChange((obj) => { cfg = { ...DEFAULTS, ...obj }; build(); if (model) render(); });
+onDashChange((obj) => { cfg = { ...DEFAULTS, ...obj }; build(); if (model) { render(); if(getDesign()==='classic')fitScale(); } });
 onScaleChange(fitScale);
+// Refit/repaint the current canvas without re-ingesting a sample, resetting gear, or recreating a ring.
+onDesignChange(()=>{fitScale();drawGraph();});
 window.addEventListener('resize', fitScale);
-let first = true;
-connect('dash', (msg) => { model = msg.data; render(); if (first && model) { first = false; fitScale(); } });
-build();
+let first=true;
+function paintAbs(){refs.cols.brake?.classList.toggle('abs',!!(cfg['graph.abs']&&absHeld.isOn()));}
+const receiver=timingReceiver((m,f)=>{
+  model=m;
+  if(!m){samples.length=0;lastGear=null;absHeld.clear();render();return;}
+  absHeld.ingest(m,f.observedAt);
+  samples.push({t:f.observedAt,throttle:pedalValue(m.throttle),brake:pedalValue(m.brake),clutch:pedalValue(m.clutch),steer:Number.isFinite(m.steer)?m.steer:null,abs:m.abs===true});
+  if(samples.length>4096)samples.splice(0,samples.length-4096);
+  const needFit=first||getDesign()==='classic'&&root.classList.contains('hidden');
+  render(true);if(needFit){first=false;fitScale();}
+});
+connect('dash',msg=>{if(!fieldHf)fieldHf=createFieldHf(()=>{if(model){render();fitScale();}});fieldHf.push(msg);receiver.push(msg);});
+setInterval(()=>{receiver.expire();fieldHf?.expire();paintAbs();},50);
+build();render();

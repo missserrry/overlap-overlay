@@ -1,0 +1,52 @@
+/* 0.18.0 Redesign: accepted local HUD design; Classic native CSS is untouched. */
+html[data-design="redesign"] {--v-key:#e2b93b;--v-hair:rgba(222,229,234,.18);--v-grid:rgba(222,229,234,.10);--v-muted:var(--text-dim,#b1bbc3);--v-ink:#e9eaec;--v-deep:rgb(var(--bg-rgb) / min(1,var(--bg-a)));--v-corner:6px;}
+html[data-design="redesign"] .fuel {width:100vw!important;box-sizing:border-box;position:fixed;isolation:isolate;padding:clamp(6px,2.9vw,10px);gap:clamp(3px,1.35vw,5px);border:0;border-radius:0;background:none;font-size:clamp(10px,4.2vw,14px)!important;font-variant-numeric:tabular-nums;}
+html[data-design="redesign"] .fuel .top {font-size:.75em;letter-spacing:.055em;color:var(--v-muted);line-height:1.05}
+html[data-design="redesign"] .fuel .top b {font-family:'Montserrat',sans-serif;font-size:1.55em;white-space:nowrap;letter-spacing:0;}
+html[data-design="redesign"] .fuel .tank {height:.45em;border-radius:0;background:rgba(255,255,255,.12);mask-image:repeating-linear-gradient(90deg,black 0%,black 9.5%,transparent 9.5%,transparent 10%);}
+html[data-design="redesign"] .fuel .tank i {border-radius:0;}
+html[data-design="redesign"] .fuel .hero {display:grid;grid-template-columns:max-content minmax(0,1fr);grid-template-areas:'number label' 'number message';align-items:start;gap:.22em .55em;padding:.35em 0 .35em;border-bottom:1px solid var(--v-hair);line-height:1.05;}
+html[data-design="redesign"] .fuel .hero b {grid-area:number;align-self:center;white-space:nowrap;font-family:'Montserrat',sans-serif;font-size:clamp(28px,13.3vw,43px);font-weight:600;letter-spacing:-.055em;line-height:1;text-shadow:none;color:var(--c);}
+html[data-design="redesign"] .fuel .hero b span {font-family:'Montserrat',sans-serif;font-size:.38em;letter-spacing:0;margin-left:.22em;opacity:.9;}
+html[data-design="redesign"] .fuel .hero b.na {font-family:'Montserrat',sans-serif;white-space:normal;max-width:45vw;font-size:clamp(14px,5.6vw,22px)!important;letter-spacing:0;}
+html[data-design="redesign"] .fuel .hero small {grid-area:label;font-size:.78em;line-height:1.16;letter-spacing:0;color:var(--c);padding-inline-start:.55em;border-left:2px solid var(--c);}
+html[data-design="redesign"] .fuel .hero .msg {grid-area:message;font-size:.82em;line-height:1.20;color:var(--text);text-align:left;text-wrap:pretty;padding-inline-start:.60em;}
+html[data-design="redesign"] .fuel .stats {border:none;padding-top:0;row-gap:.14em;grid-template-columns:repeat(4,minmax(0,1fr));}
+html[data-design="redesign"] .fuel .stat {padding:0 .25em;align-items:start;justify-items:start;}
+html[data-design="redesign"] .fuel .stat+.stat {border-left:1px solid var(--v-hair);}
+html[data-design="redesign"] .fuel .stat small {font-size:.68em;letter-spacing:0;color:var(--v-muted);text-align:left;overflow-wrap:normal;line-height:1.08;}
+html[data-design="redesign"] .fuel .stat b {font-size:.97em;font-family:'Montserrat',sans-serif;white-space:nowrap;overflow-wrap:normal;text-align:left;max-width:none;line-height:1.1;letter-spacing:-.025em;}
+html[data-design="redesign"] .fuel .save {padding-top:.30em;gap:.26em;border-top:1px solid var(--v-hair);}
+html[data-design="redesign"] .fuel .save-head {font-size:.78em;color:var(--v-muted);gap:.4em;line-height:1.15;}
+html[data-design="redesign"] .fuel .save-head small {font-size:.90em;letter-spacing:.02em;flex:none;}
+html[data-design="redesign"] .fuel .save-head span {text-align:right;}
+html[data-design="redesign"] .fuel .sbar {height:.38em;border-radius:0;background:rgba(255,255,255,.12);}
+html[data-design="redesign"] .fuel .smsg {font-size:.80em;line-height:1.1;text-align:left;}
+html[data-design="redesign"] .fuel .pit {font-size:.78em;line-height:1.15;text-align:left;border-left:2px solid var(--v-hair);padding-left:.45em;}
+html[data-design="redesign"] .fuel .hero .msg strong {color:var(--text);font-weight:700;}
+html[data-design="redesign"] .fuel .hero .msg .reason-tail {color:var(--v-muted);font-weight:600;}
+html[data-design="redesign"] .fuel .save .sbar {display:none!important;}
+html[data-design="redesign"] .fuel .save {gap:.22em;padding-top:.30em;}
+html[data-design="redesign"] .fuel .save-head {font-size:.82em;gap:.45em;line-height:1.15;}
+html[data-design="redesign"] .fuel .save .smsg[data-repeat-only="true"] {display:none!important;}
+@media (max-width:260px) {
+html[data-design="redesign"] .fuel {padding:5px 6px;gap:3px;}
+html[data-design="redesign"] .fuel:has(.pit) {padding-block:3px;gap:2px;}
+html[data-design="redesign"] .fuel .hero {gap:.20em .45em;padding:.18em 0 .25em;}
+html[data-design="redesign"] .fuel .hero small {font-size:.77em;padding-left:.40em;}
+html[data-design="redesign"] .fuel .hero .msg {font-size:.81em;padding-left:.45em;line-height:1.15;}
+html[data-design="redesign"] .fuel .stats {grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto;gap:3px 4px;align-items:start;}
+html[data-design="redesign"] .fuel .stat {grid-row:auto;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:.22em;padding:0 .25em;border-left:0;min-height:1.25em;}
+html[data-design="redesign"] .fuel .stat:nth-child(even) {border-left:1px solid var(--v-hair);}
+html[data-design="redesign"] .fuel .stat small {font-size:.78em;line-height:1.05;min-width:0;flex:1;}
+html[data-design="redesign"] .fuel .stat b {font-size:1.07em;flex:none;white-space:nowrap;}
+html[data-design="redesign"] .fuel .save {gap:2px;padding-top:2px;}
+html[data-design="redesign"] .fuel .save-head {font-size:.76em;line-height:1.08;}
+html[data-design="redesign"] .fuel .smsg {font-size:.78em;}
+html[data-design="redesign"] .fuel .save-head {font-size:.78em;}
+}
+
+html[data-design="redesign"] .fuel .tank i,html[data-design="redesign"] .fuel .hero b,html[data-design="redesign"] .fuel .top b,html[data-design="redesign"] .fuel .stat b{font-variant-numeric:tabular-nums;}
+@media (prefers-reduced-motion:reduce) {
+ html[data-design="redesign"] .fuel .tank i,html[data-design="redesign"] .fuel .sbar .mk{transition:none!important;}
+}

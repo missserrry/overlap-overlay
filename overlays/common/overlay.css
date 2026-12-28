@@ -219,7 +219,7 @@ body.edit .rz { display: block; }
   flex: none;
 }
 /* с дельтой: 64px, рейтинг слева, изменение справа */
-.badge.with-delta { width: 5.8em; justify-content: space-between; }
+.badge.with-delta { width: 6.5em; justify-content: space-between; }
 .badge .delta { display: inline-flex; align-items: center; justify-content: flex-end; gap: 0.1em; min-width: 2.5em; }
 .badge .delta.gain { color: var(--green); }
 .badge .delta.lose { color: var(--red); }
@@ -259,6 +259,11 @@ body.edit .rz { display: block; }
 .relative .sc { margin-left: 0.2em; font-size: 1.142857em; }
 .pit-tag { font-size: 0.7em; font-weight: 700; padding: 0.1em 0.35em; border-radius: 0.3em; background: var(--player-strong); color: #000; text-shadow: none; }
 .row.pit .pit-tag { filter: none; }
+.status-badge, .status-out { display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; width: 2.5em; height: 1.4em; padding: 0.2em 0.32em; font-size: 1em; line-height: 1; border: none; border-radius: 0; background: #4b4f55; color: #fff; box-shadow: none; text-shadow: none; }
+.status-text { display: block; font-size: 0.7em; font-weight: 700; line-height: 1.1; letter-spacing: 0.02em; }
+.status-repair-dot { display: block; flex: none; width: 0.44em; height: 0.44em; border-radius: 50%; background: #ff921f; }
+.status-slot { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 2.8em; gap: 0.1em; box-sizing: border-box; padding-right: 0.25em; }
+.status-slot .status-badge { margin-right: 0; }
 
 .num { width: 2.4em; flex: none; overflow: hidden; white-space: nowrap; text-align: center; color: var(--text-dim); font-size: 0.928em; font-variant-numeric: tabular-nums; }
 
@@ -300,3 +305,6 @@ body.lap-ring .row.lap-behind .gap { background: none; box-shadow: inset 0 0 0 2
 /* угроза: круговой догоняет сзади — обводка мигает */
 body.lap-ring .row.threat .gap, .row.threat .gap { animation: lapThreat 0.7s ease-in-out infinite alternate; }
 @keyframes lapThreat { from { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ring-ahead, #ff3b30) 60%, transparent); } to { box-shadow: inset 0 0 0 2px var(--ring-ahead, #ff3b30), 0 0 0.9em var(--ring-ahead, #ff3b30); } }
+
+.table-stale { padding: .3em .6em; color: var(--text-dim); text-align: center; font-size: .7em; line-height: 1.15; font-weight: 700; border-bottom: 1px solid var(--border); }
+.table-stale[hidden] { display: none; }

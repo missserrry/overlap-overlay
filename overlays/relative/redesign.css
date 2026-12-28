@@ -1,0 +1,164 @@
+/* Approved relative presentation; scoped, no model logic. */
+html[data-design="redesign"]{--badge-bg:transparent;--badge-text:#e3e9ee;--radius:.3em}
+html[data-design="redesign"] body{text-shadow:none}
+:where(html[data-design="redesign"]) .panel{padding-inline:.26em;border-color:var(--border);border-radius:.28em}
+:where(html[data-design="redesign"]) .bar .label,:where(html[data-design="redesign"]) .hf .k{color:var(--text-dim);letter-spacing:0}
+:where(html[data-design="redesign"]) .bar[data-a2-compact]{position:relative}
+:where(html[data-design="redesign"]) .relative .bar[data-a2-compact]::after{content:attr(data-a2-compact);position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);white-space:nowrap;font-size:.73em;color:var(--text-dim);font-weight:600;pointer-events:none}
+:where(html[data-design="redesign"]) .swrap .bar[data-a2-compact]::after{content:attr(data-a2-compact);position:absolute;right:.7em;top:50%;transform:translateY(-50%);white-space:nowrap;font-size:.73em;color:var(--text-dim);font-weight:600;pointer-events:none}
+:where(html[data-design="redesign"]) .a2-ledger-row{border-radius:0;display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;gap:0;box-shadow:inset 0 -1px 0 rgba(255,255,255,.05);overflow:visible}
+:where(html[data-design="redesign"]) .a2-ledger-row.no-pos{grid-template-columns:minmax(0,1fr) max-content}
+:where(html[data-design="redesign"]) .a2-ledger-row.no-time{grid-template-columns:max-content minmax(0,1fr)}
+:where(html[data-design="redesign"]) .a2-ledger-pos{display:flex;align-items:stretch;align-self:stretch;background:rgba(255,255,255,.025);border-right:1px solid var(--border);margin-right:.48em;min-width:0}
+:where(html[data-design="redesign"]) .a2-ledger-pos .pos{align-self:stretch;width:2.05em;min-width:3ch;justify-content:center;font-size:1.16em;font-weight:700;color:var(--text);background:transparent;line-height:1;text-shadow:none}
+:where(html[data-design="redesign"]) .a2-ledger-id{display:flex;flex-direction:column;justify-content:center;min-width:0;align-items:stretch;line-height:1.06;gap:.08em;padding-right:.3em}
+:where(html[data-design="redesign"]) .a2-driver-top{min-width:0;display:flex;align-items:center;gap:.25em;line-height:1.04;height:1.08em}
+:where(html[data-design="redesign"]) .a2-driver-top .name{font-size:1.04em;font-weight:600;min-width:0;text-transform:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:0}
+:where(html[data-design="redesign"]) .a2-driver-top .stripe{height:.84em;width:.22em;margin:0 .06em;border-radius:1px;transform:none;box-shadow:none}
+:where(html[data-design="redesign"]) .a2-driver-meta{display:flex;align-items:center;gap:.4em;min-width:0;white-space:nowrap;color:var(--text-dim);font-size:.77em;font-weight:600;line-height:1.1;height:1.05em}
+:where(html[data-design="redesign"]) .a2-driver-meta:empty{display:none}
+:where(html[data-design="redesign"]) .a2-driver-meta .ctag{background:none;color:var(--cls);font-size:1em;height:auto;width:auto;padding:0;margin:0;border-radius:0;letter-spacing:0;font-weight:700;text-shadow:none;overflow:visible}
+:where(html[data-design="redesign"]) .a2-driver-meta .ctag:after{content:"";display:inline-block;width:1px;height:.8em;margin:0 .32em 0 .45em;background:var(--border)}
+:where(html[data-design="redesign"]) .a2-driver-meta .lic{background:none;width:auto;height:auto;margin:0;padding:0;gap:.2em;font-size:1em;line-height:1}
+:where(html[data-design="redesign"]) .a2-driver-meta .lic .sr{font-size:1em}
+:where(html[data-design="redesign"]) .a2-driver-meta .lic .letter{font-size:.86em;width:1.2em;height:1.2em;border-radius:1px}
+:where(html[data-design="redesign"]) .a2-driver-meta .badge{height:auto;min-height:0;width:auto;gap:.24em;justify-content:flex-start;background:var(--badge-bg);color:var(--badge-text);margin:0;padding:0;font-size:1em;font-weight:600;border-radius:1px;white-space:nowrap}
+:where(html[data-design="redesign"]) .a2-driver-meta .badge.with-delta{width:auto}
+:where(html[data-design="redesign"]) .a2-driver-meta .badge .delta{min-width:0;gap:.12em}
+:where(html[data-design="redesign"]) .a2-driver-meta .num,:where(html[data-design="redesign"]) .a2-driver-meta .pch,:where(html[data-design="redesign"]) .a2-driver-meta .brand,:where(html[data-design="redesign"]) .a2-driver-meta .sc,:where(html[data-design="redesign"]) .a2-driver-meta .tire{min-width:max-content;margin:0;line-height:1;font-size:1em;flex:none}
+:where(html[data-design="redesign"]) .a2-driver-meta .brand{width:2.25em;min-width:0;flex:0 0 2.25em;height:1.15em;overflow:hidden}
+:where(html[data-design="redesign"]) .a2-driver-meta .tire{width:1.1em;height:1.1em}
+:where(html[data-design="redesign"]) .a2-driver-meta .sc{width:auto;text-align:left;white-space:nowrap}
+:where(html[data-design="redesign"]) .a2-ledger-time{display:flex;align-items:center;justify-content:flex-end;align-self:stretch;min-width:max-content;background:rgba(255,255,255,.035);border-left:1px solid var(--border)}
+:where(html[data-design="redesign"]) .a2-ledger-time .gap{font-size:1.24em;font-weight:700;width:auto;min-width:4.15em;justify-content:flex-end;padding:.1em .3em;margin-left:.15em;white-space:nowrap;line-height:1.03}
+:where(html[data-design="redesign"]) .a2-ledger-time .gap .lapn{letter-spacing:0;flex:none}
+:where(html[data-design="redesign"]) .relative .a2-ledger-row{height:calc(2.14em * var(--row-k,1))}
+:where(html[data-design="redesign"]) .relative .a2-ledger-row.player{background:color-mix(in srgb,var(--player-strong) 6%,transparent)}
+:where(html[data-design="redesign"]) .relative .a2-ledger-row.player .a2-ledger-pos{background:var(--player-strong);border-color:transparent}
+:where(html[data-design="redesign"]) .relative .a2-ledger-row.player .pos{color:#111920;background:none}
+:where(html[data-design="redesign"]) .relative .a2-ledger-row.player .name,:where(html[data-design="redesign"]) .standings .a2-ledger-row.player .name{font-weight:700}
+:where(html[data-design="redesign"]) .relative .a2-ledger-row.player .gap{color:var(--player-strong)}
+:where(html[data-design="redesign"]) body.measure .a2-ledger-id{width:max-content;min-width:max-content}
+:where(html[data-design="redesign"]) body.measure .a2-driver-top .name{width:var(--name-min,8em);min-width:var(--name-min,8em);flex:none}
+:where(html[data-design="redesign"]) body.measure .a2-driver-meta{width:max-content;min-width:max-content}
+:where(html[data-design="redesign"]) .relative .row.pit,:where(html[data-design="redesign"]) .standings .row.pit,:where(html[data-design="redesign"]) .standings .row.out{color:var(--text-faint)}
+:where(html[data-design="redesign"]) .standings{gap:.15em;--name-min:7.8em}
+:where(html[data-design="redesign"]) .standings .panel.left,:where(html[data-design="redesign"]) .standings .panel.right{border-radius:.2em;padding-inline:.22em}
+:where(html[data-design="redesign"]) .standings .panel.right{background:color-mix(in srgb,var(--bg) 94%,#1d2933)}
+:where(html[data-design="redesign"]) .standings .a2-ledger-row{display:grid;grid-template-columns:max-content minmax(0,1fr);height:calc(2.02em * var(--row-k,1))}
+:where(html[data-design="redesign"]) .standings .right .row{height:calc(2.02em * var(--row-k,1));border-radius:0;box-shadow:inset 0 -1px 0 rgba(255,255,255,.05);padding-inline:.32em}
+:where(html[data-design="redesign"]) .standings .a2-ledger-row.player,:where(html[data-design="redesign"]) .standings .right .row.player{background:color-mix(in srgb,var(--player-strong) 6%,transparent)}
+:where(html[data-design="redesign"]) .standings .a2-ledger-row.player .a2-ledger-pos{background:var(--player-strong);border-color:transparent}
+:where(html[data-design="redesign"]) .standings .a2-ledger-row.player .pos{color:#111920;background:none}
+:where(html[data-design="redesign"]) .standings .a2-ledger-pos .pos{width:1.7em;font-size:1.16em;background:none}
+:where(html[data-design="redesign"]) .standings .a2-driver-top .name{font-size:1.03em}
+:where(html[data-design="redesign"]) .standings .a2-driver-top .status-slot{width:2.35em;flex:none;height:1.05em;padding:0;justify-content:flex-end}
+:where(html[data-design="redesign"]) .standings .a2-driver-top .status-slot .status-badge,:where(html[data-design="redesign"]) .standings .a2-driver-top .status-out{font-size:.85em;width:2.6em;height:1.5em;border-radius:1px}
+:where(html[data-design="redesign"]) .standings .a2-driver-meta{padding-left:.24em}
+:where(html[data-design="redesign"]) .standings .class-head{border-left:0;border-bottom:1px solid color-mix(in srgb,var(--cls) 47%,transparent);gap:.45em;font-size:.76em;height:1.55em;margin-top:.25em;padding-left:.2em}
+:where(html[data-design="redesign"]) .standings .class-head-r{height:1.55em;font-size:.76em;margin-top:.25em;border-bottom:1px solid var(--border)}
+:where(html[data-design="redesign"]) .standings .class-head .cname{font-weight:700}
+:where(html[data-design="redesign"]) .standings .right .sc{white-space:nowrap;text-align:right;font-size:1em;font-weight:600;flex:none;box-sizing:content-box}
+:where(html[data-design="redesign"]) .standings .right .sc.gap-v{font-weight:700}
+:where(html[data-design="redesign"]) .standings .right .row.player .sc.gap-v{color:var(--player-strong)}
+:where(html[data-design="redesign"]) .standings .cols .c-h{text-align:right;font-weight:600;font-size:1em}
+:where(html[data-design="redesign"]) .standings .cols{font-size:.72em}
+:where(html[data-design="redesign"]) .swrap .hfbar{border-radius:.18em}
+@media(max-width:360px){
+:where(html[data-design="redesign"]) .relative{--name-min:6.4em}
+:where(html[data-design="redesign"]) .relative .a2-ledger-row{height:calc(1.84em * var(--row-k,1))}
+:where(html[data-design="redesign"]) .relative .a2-ledger-pos{margin-right:.28em}
+:where(html[data-design="redesign"]) .relative .a2-driver-meta{font-size:.75em;gap:.33em}
+:where(html[data-design="redesign"]) .relative .a2-ledger-time .gap{min-width:3.85em}
+:where(html[data-design="redesign"]) .standings{--name-min:5.65em;gap:0}
+:where(html[data-design="redesign"]) .standings .a2-ledger-row,:where(html[data-design="redesign"]) .standings .right .row{height:calc(1.7em * var(--row-k,1))}
+:where(html[data-design="redesign"]) .standings .a2-ledger-pos{margin-right:.24em}
+:where(html[data-design="redesign"]) .standings .a2-ledger-pos .pos{font-size:1.05em;width:1.5em}
+:where(html[data-design="redesign"]) .standings .a2-driver-meta{font-size:.74em;gap:.3em}
+:where(html[data-design="redesign"]) .standings .class-head,:where(html[data-design="redesign"]) .standings .class-head-r{font-size:.73em;height:1.35em;margin-top:.15em}
+:where(html[data-design="redesign"]) .standings .a2-driver-top .status-slot{width:2.05em}
+:where(html[data-design="redesign"]) .standings .a2-driver-top .status-slot .status-badge,:where(html[data-design="redesign"]) .standings .a2-driver-top .status-out{font-size:.75em;width:2.6em}
+:where(html[data-design="redesign"]) .standings .right .row{padding-inline:.18em}
+}
+:where(html[data-design="redesign"]) .a2-driver-meta{gap:.52em;font-weight:600}
+:where(html[data-design="redesign"]) .a2-driver-meta .ctag{display:inline-flex;align-items:center;min-width:3.45em;justify-content:space-between}
+:where(html[data-design="redesign"]) .a2-driver-meta .ctag:after{margin:0 0 0 .30em}
+:where(html[data-design="redesign"]) .a2-driver-meta .lic{min-width:3.1em;justify-content:space-between}
+:where(html[data-design="redesign"]) .a2-driver-meta .badge.with-delta{gap:.36em}
+:where(html[data-design="redesign"]) .a2-driver-meta .badge .delta{min-width:2.5em}
+:where(html[data-design="redesign"]) .standings{gap:0}
+:where(html[data-design="redesign"]) .standings .panel.left{border-top-right-radius:0;border-bottom-right-radius:0;border-right:0}
+:where(html[data-design="redesign"]) .standings .panel.right{border-top-left-radius:0;border-bottom-left-radius:0;border-left:1px solid var(--border);background:var(--bg)}
+:where(html[data-design="redesign"]) .standings .right .row{padding-inline:.32em}
+:where(html[data-design="redesign"]) .standings .cols{font-size:.70em;padding-inline:calc(.32em / .70);box-sizing:border-box}
+:where(html[data-design="redesign"]) .standings .cols .c-h.first{width:calc(var(--w) / .70 + var(--sx,0px));padding-left:0}
+:where(html[data-design="redesign"]) .standings .cols .c-h{overflow:visible}
+:where(html[data-design="redesign"]) .standings .right .row.player .best:not(.fastest){color:var(--text)}
+@media(max-width:360px){
+:where(html[data-design="redesign"]) .relative .a2-driver-meta{gap:.38em}
+:where(html[data-design="redesign"]) .standings .a2-driver-meta{gap:.38em}
+:where(html[data-design="redesign"]) .standings .right .row{padding-inline:.25em}
+:where(html[data-design="redesign"]) .standings .cols{padding-inline:calc(.25em / .70)}
+:where(html[data-design="redesign"]) .standings .right.a2-pair .cols{flex-direction:column;justify-content:center;align-items:flex-end;gap:0;line-height:1.04}
+:where(html[data-design="redesign"]) .standings .right.a2-pair .cols .c-h,:where(html[data-design="redesign"]) .standings .right.a2-pair .cols .c-h.first{width:auto;min-width:0;padding:0}
+:where(html[data-design="redesign"]) .standings .right.a2-pair .row{flex-direction:column;justify-content:center;align-items:flex-end;gap:.02em;line-height:1}
+:where(html[data-design="redesign"]) .standings .right.a2-pair .row .cz{align-self:flex-end}
+:where(html[data-design="redesign"]) .standings .right.a2-pair .row .sc{width:auto;min-width:max-content;line-height:1.02}
+:where(html[data-design="redesign"]) .standings .right.a2-pair .row .sc.best{font-size:.82em;line-height:1.03;color:var(--text-dim)}
+:where(html[data-design="redesign"]) .standings .right.a2-pair .row .sc.best.fastest{color:var(--purple)}
+:where(html[data-design="redesign"]) .standings .right.a2-pair .row .sc.gap-v{font-size:1.06em;line-height:1.00}
+:where(html[data-design="redesign"]) .standings .right.a2-pair .row.player .sc.gap-v{color:var(--player-strong)}
+}
+@media(prefers-reduced-motion:reduce){
+:where(html[data-design="redesign"]) body.lap-ring .row.threat .gap,:where(html[data-design="redesign"]) .relative .row.threat .gap{animation:none!important}
+}
+:where(html[data-design="redesign"]) .standings .right .sc{box-sizing:border-box;padding-right:.30em;white-space:nowrap;overflow:visible}
+:where(html[data-design="redesign"]) .standings .cols .c-h{padding-right:calc(.30em / .70)}
+:where(html[data-design="redesign"]) .standings .cols .c-h.first{padding-left:0;padding-right:calc(.30em / .70)}
+:where(html[data-design="redesign"]) .standings .a2-driver-meta .status-slot{width:auto;min-width:2.6em;height:1.04em;justify-content:flex-start;padding:0;gap:.12em;margin-left:.15em}
+:where(html[data-design="redesign"]) .standings .a2-driver-meta .status-slot .status-badge,:where(html[data-design="redesign"]) .standings .a2-driver-meta .status-out{font-size:1em;width:2.5em;height:1.1em;padding:0 .2em;border-radius:1px}
+:where(html[data-design="redesign"]) .standings .a2-driver-meta .status-text{font-size:.84em;line-height:1}
+:where(html[data-design="redesign"]) .standings .a2-driver-top{gap:.14em}
+:where(html[data-design="redesign"]) .standings .a2-driver-meta{gap:.38em}
+@media(max-width:360px){
+:where(html[data-design="redesign"]) .standings .a2-ledger-row,:where(html[data-design="redesign"]) .standings .right .row{height:calc(1.82em * var(--row-k,1))}
+:where(html[data-design="redesign"]) .standings .a2-driver-top{height:.98em;line-height:1}
+:where(html[data-design="redesign"]) .standings .a2-driver-top .name{font-size:1em;line-height:1}
+:where(html[data-design="redesign"]) .standings .a2-ledger-id{gap:.04em}
+:where(html[data-design="redesign"]) .standings .a2-driver-meta{font-size:.74em;gap:.32em;height:1.06em}
+:where(html[data-design="redesign"]) .standings .a2-driver-meta .status-slot{margin-left:0;min-width:2.45em}
+:where(html[data-design="redesign"]) .standings .a2-driver-meta .status-slot .status-badge,:where(html[data-design="redesign"]) .standings .a2-driver-meta .status-out{width:2.45em}
+:where(html[data-design="redesign"]) .standings .right .row{padding-inline:.25em}
+}
+:where(html[data-design="redesign"]) .standings{--status-track:3.05em}
+@media(max-width:360px){
+:where(html[data-design="redesign"]) .standings{--status-track:2.55em}
+:where(html[data-design="redesign"]) .standings .right .sc.best,:where(html[data-design="redesign"]) .standings .right .sc.last-v{font-size:.84em}
+:where(html[data-design="redesign"]) .standings .cols .c-h[data-id="best"],:where(html[data-design="redesign"]) .standings .cols .c-h[data-id="last"]{width:calc(var(--w) * .84 / .70 + var(--sx,0px))}
+:where(html[data-design="redesign"]) .standings .a2-driver-meta{gap:.30em}
+}
+:where(html[data-design="redesign"]) .a2-driver-top:has(.a2-inline-status) .name{flex:0 1 auto;min-width:0;max-width:100%;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+:where(html[data-design="redesign"]) .a2-driver-top:has(.a2-inline-status) .cz.grow{flex:0 1 auto;min-width:0;max-width:100%}
+:where(html[data-design="redesign"]) .a2-driver-top:has(.a2-inline-status) .cz.grow .name{flex:0 1 auto;min-width:0}
+:where(html[data-design="redesign"]) .a2-driver-top .a2-inline-status{display:inline-flex;flex:none;min-width:max-content;align-items:center;gap:.22em;white-space:nowrap;line-height:1;height:auto}
+:where(html[data-design="redesign"]) .a2-driver-top .a2-inline-status .status-slot{width:auto;min-width:0;flex:none;height:auto;padding:0;justify-content:center;align-items:center}
+:where(html[data-design="redesign"]) .a2-driver-top .a2-inline-status .status-badge,:where(html[data-design="redesign"]) .a2-driver-top .a2-inline-status .status-out{font-size:.87em;line-height:1;height:1.15em;width:2.48em;padding:0 .15em;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.08);color:var(--text);border-radius:1px;box-shadow:none}
+:where(html[data-design="redesign"]) .a2-driver-top .a2-inline-status .status-text{font-size:.88em;font-weight:700;line-height:1;letter-spacing:0;white-space:nowrap}
+:where(html[data-design="redesign"]) .a2-driver-top .a2-inline-status .status-repair-dot{width:.56em;height:.56em;flex:none}
+:where(html[data-design="redesign"]) .a2-driver-top .a2-inline-status .pit-v{width:auto;min-width:0;padding:0;margin:0;font-size:1em;display:inline-flex;flex:none;align-items:center;justify-content:center}
+:where(html[data-design="redesign"]) .a2-driver-top .a2-inline-status .pit-tag{font-size:.73em;line-height:1;padding:.12em .25em;border-radius:1px;white-space:nowrap;font-weight:700;flex:none}
+:where(html[data-design="redesign"]) body.measure .relative .a2-driver-top,:where(html[data-design="redesign"]) body.measure .standings .a2-driver-top{width:var(--name-min,8em);min-width:var(--name-min,8em);max-width:var(--name-min,8em)}
+:where(html[data-design="redesign"]) body.measure .relative .a2-driver-top .name,:where(html[data-design="redesign"]) body.measure .standings .a2-driver-top .name{width:auto;min-width:0;flex:0 1 auto}
+@media(max-width:360px){
+:where(html[data-design="redesign"]) .a2-driver-top .a2-inline-status{gap:.15em}
+:where(html[data-design="redesign"]) .a2-driver-top .a2-inline-status .status-badge,:where(html[data-design="redesign"]) .a2-driver-top .a2-inline-status .status-out{font-size:.83em;width:2.38em;height:1.14em}
+:where(html[data-design="redesign"]) .a2-driver-top .a2-inline-status .status-text{font-size:.92em}
+:where(html[data-design="redesign"]) .a2-driver-top .a2-inline-status .pit-tag{font-size:.72em}
+}
+:where(html[data-design="redesign"]) .a2-driver-top .a2-inline-status .status-badge,:where(html[data-design="redesign"]) .a2-driver-top .a2-inline-status .status-out{width:max-content;min-width:max-content;padding:0 .20em;flex:none;white-space:nowrap}
+:where(html[data-design="redesign"]) .a2-driver-top .a2-inline-status .status-badge.status-repair{width:max-content;min-width:0;border:0;background:transparent;padding:0 .13em;overflow:visible}
+:where(html[data-design="redesign"]) .standings .a2-driver-top .a2-inline-status .status-slot .status-badge,:where(html[data-design="redesign"]) .standings .a2-driver-top .a2-inline-status .status-out{width:max-content;min-width:max-content;padding:0 .20em;flex:none}
+:where(html[data-design="redesign"]) .standings .a2-driver-top .a2-inline-status .status-slot .status-badge.status-repair{width:max-content;min-width:0;border:0;background:transparent;padding:0 .13em}
+:where(html[data-design="redesign"]) .hud-projection{font-size:max(.70em,8px);line-height:1.15;color:var(--text-dim);text-align:right;padding:.15em .35em;white-space:nowrap;flex:none}
+:where(html[data-design="redesign"]) .a2-ledger-row.no-pos.no-time{grid-template-columns:minmax(0,1fr)}
+:where(html[data-design="redesign"]) .standings .a2-ledger-row.no-pos{grid-template-columns:minmax(0,1fr)}

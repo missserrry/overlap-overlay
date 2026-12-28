@@ -1,6 +1,8 @@
 // Демо-источник: имитирует мультиклассовую гонку и отдаёт снимки в том же виде, что IRacingSdk.read(),
 // чтобы модели Relative/Standings работали одинаково на живых и демо-данных.
 
+const { F } = require('../model/flags');
+
 const FIRST = ['Alex', 'Max', 'Lukas', 'Daniel', 'Marco', 'Jonas', 'Pierre', 'Tom', 'Sergey', 'Ivan', 'Mateo', 'Erik',
   'Noah', 'Felix', 'Oscar', 'Leo', 'Hugo', 'Kai', 'Nico', 'Rafael', 'Simon', 'Viktor', 'Adam', 'Elias'];
 const LAST = ['Novak', 'Berg', 'Moreau', 'Kowalski', 'Lindqvist', 'Rossi', 'Petrov', 'Hansen', 'Costa', 'Weber',
@@ -79,7 +81,7 @@ class DemoSource {
       SplitTimeInfo: { Sectors: [0, 0.12, 0.25, 0.38, 0.5, 0.62, 0.75, 0.88].map((p, i) => ({ SectorNum: i, SectorStartPct: p })) },
       // прогноз погоды на сутки вперёд с шагом 10 минут игровых часов: дожди приходят волнами, чтобы в превью было что показать
       WeatherForecast: Array.from({ length: 144 }, (_, k) => ({
-        Time: k * 600, Temp: 21 + 4 * Math.sin(k / 23), WindSpeed: 3, WindDir: 1.2, Skies: 2, Humidity: 0.5, Fog: 0,
+        SessionTimeSeconds: k * 600, TemperatureC: 21 + 4 * Math.sin(k / 23), WindSpeedMps: 3, WindDirRadians: 1.2, Skies: 'MostlyCloudy',
         RainPct: Math.min(Math.max(Math.round(30 + 75 * Math.sin(k / 5.2) * Math.sin(k / 11.7 + 1)), 0), 100),
       })),
       QualifyResultsInfo: {
@@ -101,10 +103,16 @@ class DemoSource {
     const best = new Array(n).fill(-1), last = new Array(n).fill(-1), onPit = new Array(n).fill(false);
     const surface = new Array(n).fill(-1), carClass = new Array(n).fill(0), tire = new Array(n).fill(-1);
 
+    const sessionFlags = new Array(n).fill(0);
+    // Три статуса в обоих классах видны и при короткой таблице.
+    for (const cls of CLASSES) {
+      const cars = this.cars.filter((c) => c.cls === cls);
+      [F.black, F.repair, F.disqualify].forEach((flag, i) => { if (cars[i]) sessionFlags[cars[i].idx] = flag; });
+    }
     const dist = new Map();
     for (const c of this.cars) {
       // небольшие колебания темпа, чтобы отрывы «дышали»
-      const wobble = Math.sin(t / 37 + c.idx) * 0.0016;
+      const wobble = c === this.player ? 0 : Math.sin(t / 37 + c.idx) * 0.0016;
       const d = c.startDist + t / c.lapTime + wobble;
       dist.set(c.idx, d);
       const l = Math.floor(d);
@@ -112,7 +120,7 @@ class DemoSource {
       lap[c.idx] = Math.max(l, 0);
       est[c.idx] = pct[c.idx] * c.cls.estLap;
       best[c.idx] = c.best;
-      last[c.idx] = c.lapTime * (0.995 + ((c.idx * 7919 + l) % 13) / 1000);
+      last[c.idx] = c === this.player ? c.lapTime : c.lapTime * (0.995 + ((c.idx * 7919 + l) % 13) / 1000);
       surface[c.idx] = 3;
       carClass[c.idx] = c.cls.id;
       tire[c.idx] = c.idx % 3 === 0 ? 0 : c.idx % 3 === 1 ? 1 : 2;
@@ -161,9 +169,9 @@ class DemoSource {
     };
 
     const p = this.player.idx;
-    // дельта круга: накапливается по кругу с разным наклоном в разных секторах, на каждом круге по-новому
-    const myPct = pct[p], myLapNo = lap[p];
-    const lapDelta = (0.5 + 0.35 * Math.sin(myLapNo * 1.7)) * myPct + 0.12 * Math.sin(myPct * 22 + myLapNo);
+    // Дельта согласована с линейным прогрессом игрока и временем его эталонного круга.
+    const myPct = pct[p];
+    const lapDelta = (this.player.lapTime - best[p]) * myPct;
     return {
       connected: true,
       demo: true,
@@ -181,12 +189,12 @@ class DemoSource {
         CarIdxEstTime: est, CarIdxPosition: pos, CarIdxClassPosition: cpos, CarIdxF2Time: f2,
         CarIdxBestLapTime: best, CarIdxLastLapTime: last, CarIdxOnPitRoad: onPit,
         CarIdxTrackSurface: surface, CarIdxClass: carClass,
-        CarIdxTireCompound: tire,
+        CarIdxTireCompound: tire, CarIdxSessionFlags: sessionFlags,
         CarLeftRight: carLR,
         ...dash,
         SessionFlags: DEMO_FLAGS[Math.floor(Date.now() / 4000) % DEMO_FLAGS.length],
         AirTemp: 24.3, TrackTempCrew: 31.8, TrackWetness: 3, Precipitation: 0.18, YawNorth: (t * 0.12) % (Math.PI * 2), RelativeHumidity: 0.46, FogLevel: 0,
-        WindDir: 1.2, WindVel: 3.6, SessionTimeOfDay: 52200 + t, LapCurrentLapTime: myPct * this.player.lapTime, LapBestLapTime: best[p] > 0 ? best[p] : this.player.lapTime * 0.996, LapLastLapTime: last[p] > 0 ? last[p] : this.player.lapTime * 1.004, LapDeltaToBestLap: lapDelta, LapDeltaToBestLap_OK: true, LapDeltaToSessionBestLap: lapDelta * 1.2, LapDeltaToSessionBestLap_OK: true, LapDeltaToSessionLastlLap: lapDelta * 0.8, LapDeltaToSessionLastlLap_OK: true, LapDeltaToOptimalLap: lapDelta * 1.5, LapDeltaToOptimalLap_OK: true,
+        WindDir: 1.2, WindVel: 3.6, SessionTimeOfDay: (52200 + t) % 86400, LapCurrentLapTime: myPct * this.player.lapTime, LapBestLap: 1, LapBestLapTime: best[p] > 0 ? best[p] : this.player.lapTime, LapLastLapTime: last[p] > 0 ? last[p] : this.player.lapTime * 1.004, LapDeltaToBestLap: lapDelta, LapDeltaToBestLap_OK: true, LapDeltaToSessionBestLap: lapDelta, LapDeltaToSessionBestLap_OK: true, LapDeltaToSessionLastlLap: 0, LapDeltaToSessionLastlLap_OK: true, LapDeltaToOptimalLap: lapDelta, LapDeltaToOptimalLap_OK: true,
         FuelLevel: 42 - ((t / this.player.lapTime) % 40) * 0.9, FuelLevelPct: (42 - ((t / this.player.lapTime) % 40) * 0.9) / 60, FuelUsePerHour: 0.9 * 3600 / this.player.lapTime, PitSvFuel: 0, OilTemp: 104, WaterTemp: 88, dcBrakeBias: 54.3, DisplayUnits: 1,
       },
     };

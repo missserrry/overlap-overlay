@@ -1,0 +1,25 @@
+/* 0.18.0 Redesign: accepted local HUD design; Classic native CSS is untouched. */
+/* Native Classic never paints the alternate glyphs. */
+.radarbox .quiet-car,.radarbox .quiet-long,.radarbox .quiet-capability{display:none;}
+/* Quiet Cars: one calm categorical Radar, isolated visual proposal.
+   Native spotterCount / longitudinal arc state / visibility remain authoritative.
+   Side cars are symbols of occupied sides, not scale or precise positions. */
+html[data-design="redesign"] .radarbox svg {overflow:visible;}
+html[data-design="redesign"] .radarbox .arc>ellipse {visibility:hidden;}
+html[data-design="redesign"] .radarbox .side>rect {visibility:hidden;}
+html[data-design="redesign"] .radarbox .side {transform:none!important;}
+html[data-design="redesign"] .radarbox g[data-quiet-native-axes] {visibility:hidden;}
+html[data-design="redesign"] .radarbox svg>rect[data-quiet-own-native] {visibility:hidden;}
+html[data-design="redesign"] .radarbox .quiet-native-distance {display:none!important;visibility:hidden!important;}
+html[data-design="redesign"] .radarbox .quiet-car-body {stroke:#16191c;stroke-width:1.55;stroke-linejoin:round;pointer-events:none;}
+html[data-design="redesign"] .radarbox .quiet-car-window {fill:rgba(15,18,21,.66);stroke:none;pointer-events:none;}
+html[data-design="redesign"] .radarbox .quiet-own .quiet-car-window {fill:#555e65;}
+html[data-design="redesign"] .radarbox .quiet-long {fill:none;stroke-width:5.2;stroke-linecap:round;stroke-linejoin:round;transform-box:view-box;transform-origin:100px 100px;transition:transform 110ms linear,stroke 160ms linear;filter:drop-shadow(0 0 .65px rgba(0,0,0,.85));pointer-events:none;}
+html[data-design="redesign"] .radarbox .quiet-capability {font-family:"Montserrat","Segoe UI",sans-serif;font-size:10px;font-weight:700;fill:#d7dce0;text-anchor:middle;paint-order:stroke;stroke:rgba(18,21,24,.92);stroke-width:2px;letter-spacing:.03em;pointer-events:none;}
+html[data-design="redesign"] .radarbox text {paint-order:stroke;stroke:rgba(18,21,24,.92);stroke-width:2.5px;}
+@media (prefers-reduced-motion: reduce){
+ html[data-design="redesign"] .radarbox,html[data-design="redesign"] .radarbox.radar-visible,html[data-design="redesign"] .radarbox .arc,html[data-design="redesign"] .radarbox .side,html[data-design="redesign"] .radarbox .quiet-long {transition:none!important;animation:none!important;}
+}
+
+
+html[data-design="redesign"] .radarbox .quiet-car,html[data-design="redesign"] .radarbox .quiet-long,html[data-design="redesign"] .radarbox .quiet-capability{display:inline;}

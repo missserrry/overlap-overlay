@@ -38,3 +38,4 @@
 .wind-speed .ico { width: 1.7em; height: 1.7em; }
 
 .card.nodata { display: none; }
+.wet-permission { text-align:center; margin-top:.3em; font-size:.72em; color:var(--text-dim); } .wet-permission[hidden] { display:none; }

@@ -1,0 +1,35 @@
+/* Approved traffic presentation; scoped, no model logic. */
+:where(html[data-design="redesign"]) .tr{background:var(--bg);color:var(--text);border-radius:.20em;box-shadow:inset 0 0 0 1px var(--border);text-shadow:none;font-variant-numeric:tabular-nums;min-width:0}
+:where(html[data-design="redesign"]) .tr{clip-path:polygon(0 0,calc(100% - .42em) 0,100% .42em,100% 100%,0 100%)}
+:where(html[data-design="redesign"]) .tr .t{font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:0}
+:where(html[data-design="redesign"]) .tr{display:flex;align-items:stretch;justify-content:stretch;gap:0;padding:.24em .35em;border-radius:.20em;box-shadow:inset 0 0 0 1px var(--border)}
+:where(html[data-design="redesign"]) .tr .seg{flex:1 1 0;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;grid-template-areas:'arrow detail' 'arrow eta';align-content:center;align-items:center;justify-items:start;gap:.10em .42em;padding:.12em .45em;line-height:1}
+:where(html[data-design="redesign"]) .tr .seg+.seg{padding-left:.55em;border-left:1px solid var(--border)}
+:where(html[data-design="redesign"]) .tr .arr{grid-area:arrow;width:1em;height:1em;align-self:center;flex:none}
+:where(html[data-design="redesign"]) .tr .detail{grid-area:detail;display:flex;align-items:center;gap:.36em;min-width:0;white-space:nowrap}
+:where(html[data-design="redesign"]) .tr .ctag{background:transparent;color:var(--cls);font-size:.78em;line-height:1;padding:0;min-width:max-content;width:auto;height:auto;letter-spacing:0;font-weight:700}
+:where(html[data-design="redesign"]) .tr .n{font-size:.74em;font-weight:600;color:var(--text-dim);white-space:nowrap}
+:where(html[data-design="redesign"]) .tr .t{grid-area:eta;min-width:max-content;font-size:1.38em;font-weight:700;white-space:nowrap;line-height:1.0}
+:where(html[data-design="redesign"]) .tr .t small{font-size:.58em;margin-left:.12em;white-space:nowrap}
+@media(max-width:230px){
+:where(html[data-design="redesign"]) .tr{padding:.16em .18em}
+:where(html[data-design="redesign"]) .tr .seg{padding:.10em .28em;gap:.08em .25em}
+:where(html[data-design="redesign"]) .tr .seg+.seg{padding-left:.35em}
+:where(html[data-design="redesign"]) .tr .arr{width:.82em;height:.82em}
+:where(html[data-design="redesign"]) .tr .detail{gap:.25em}
+:where(html[data-design="redesign"]) .tr .ctag,:where(html[data-design="redesign"]) .tr .n{font-size:max(.72em,8px)}
+:where(html[data-design="redesign"]) .tr .t{font-size:1.24em}
+}
+@media(prefers-reduced-motion:reduce){
+:where(html[data-design="redesign"]) .tr{transition:none!important}
+:where(html[data-design="redesign"]) .tr.threat{animation:none!important;box-shadow:inset 0 0 0 1px var(--border),inset 3px 0 var(--rj-danger,#ff3b30)}
+}
+@media(max-width:80px){
+:where(html[data-design="redesign"]) .tr{padding:0;flex-direction:column;gap:0}
+:where(html[data-design="redesign"]) .tr .seg{grid-template-columns:auto minmax(0,1fr);grid-template-rows:1fr;grid-template-areas:'arrow eta';padding:0 .12em;gap:.10em;justify-content:center;justify-items:start}
+:where(html[data-design="redesign"]) .tr .seg+.seg{padding:0 .12em;border-left:0;border-top:1px solid var(--border)}
+:where(html[data-design="redesign"]) .tr .detail{display:none}
+:where(html[data-design="redesign"]) .tr .arr{width:clamp(4px,15vw,8px);height:clamp(4px,15vw,8px)}
+:where(html[data-design="redesign"]) .tr .t{font-size:clamp(6px,22vw,10px);white-space:nowrap}
+:where(html[data-design="redesign"]) .tr .t small{font-size:.65em;margin:0}
+}

@@ -5,9 +5,12 @@
   <title>Standings</title>
   <link rel="stylesheet" href="/common/overlay.css">
   <link rel="stylesheet" href="/standings/standings.css">
+  <link rel="stylesheet" href="/common/hud-redesign.css">
+  <link rel="stylesheet" href="/standings/redesign.css">
 </head>
 <body>
   <div class="swrap fit-root hidden" id="wrap">
+    <div class="table-stale" id="stale" role="status" hidden>ДАННЫЕ УСТАРЕЛИ</div>
     <div class="bar hfbar" id="hdr"></div>
     <div class="standings" id="root">
       <div class="panel left">
@@ -21,7 +24,7 @@
     </div>
     <div class="bar hfbar" id="foot"></div>
   </div>
-  <div class="edit-hint">Standings · тяни за края</div>
+  <div class="edit-hint">Standings · потяните окно выше, чтобы видеть больше строк</div>
   <script type="module" src="/standings/standings.js"></script>
 </body>
 </html>

@@ -100,7 +100,11 @@ function attachWindow(win, label) {
     else if (level === 'warning') write('WARN', `[${label}] ${message}`);
     else if (verbose) write('DEBUG', `[${label}] ${message}`);
   });
-  wc.on('did-fail-load', (_e, code, desc, url) => write('ERROR', `[${label}] не загрузилось ${url}: ${desc} (${code})`));
+  wc.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
+    // Chromium cancels preview iframe navigations on quick panel switches.
+    if (code === -3 && isMainFrame === false) return;
+    write('ERROR', `[${label}] не загрузилось ${url}: ${desc} (${code})`);
+  });
   wc.on('render-process-gone', (_e, d) => {
     write('ERROR', `[${label}] процесс окна завершился: ${d.reason} (код ${d.exitCode})`);
     if (d.reason !== 'clean-exit') onFatal?.(`окно «${label}»: ${d.reason}`);
@@ -127,7 +131,7 @@ function tail(lines = 400) {
   } catch { return ''; }
 }
 
-// Строки логов за последние дни, подходящие под шаблон (последние max): нужны отчёту, чтобы длинная гонка не вытесняла из хвоста заголовки и итоги SR
+// Строки логов за последние дни, подходящие под шаблон (последние max): нужны отчёту, чтобы длинная гонка не вытесняла из хвоста важные события
 function grep(re, max = 120, days = 5) {
   if (!dir) return '';
   flushRepeat();
@@ -156,7 +160,7 @@ function buildReport({ app, screen, cfg, status, overlays: overlayLines = [], ex
     `Экраны: ${displays}`,
     `Работает: ${Math.round(process.uptime() / 60)} мин   Портативная сборка: ${process.env.PORTABLE_EXECUTABLE_FILE ? 'да' : 'нет'}`,
     `Источник данных: ${status ? JSON.stringify(status) : 'нет данных'}`,
-    `Настройки: демо=${cfg.demo}, автовыбор раскладки=${cfg.autoSwitch}, закреплены=${cfg.locked}, скрыты все=${cfg.hiddenAll}, ливреи=${cfg.liveries?.enabled ? 'вкл' : 'выкл'}`,
+    `Настройки: дизайн=${cfg.widgetDesign}, демо=${cfg.demo}, автовыбор раскладки=${cfg.autoSwitch}, закреплены=${cfg.locked}, скрыты все=${cfg.hiddenAll}, ливреи=${cfg.liveries?.enabled ? 'вкл' : 'выкл'}`,
     `Раскладок: ${(cfg.layouts || []).length}; оверлеи: ${overlays.join('; ') || 'нет'}`,
     '',
     '=== Оверлеи сейчас ===',
@@ -168,8 +172,18 @@ function buildReport({ app, screen, cfg, status, overlays: overlayLines = [], ex
     `Оверлеи тренировки: ${(cfg.training?.overlays || []).map((o) => `${o.type}${o.enabled ? '' : ' (выкл)'} ${o.width}×${o.height}`).join('; ') || 'нет'}`,
     grep(/\[training\]/, 200) || '(нет строк про тренировку)',
     '',
-    '=== Safety Rating: события, итоги, самонастройка (последние дни) ===',
-    grep(/\[sr(-данные)?\] (событие|итог|самонастройка|продолжаем|прошлое)/) || '(нет строк про SR)',
+    '=== Заморозка прогресса в боксах (эксперимент) ===',
+    `Настройка: ${cfg.freezePitProgress === true ? 'включена' : 'выключена'}`,
+    grep(/\[pit-freeze\]/, 250) || '(нет событий заморозки)',
+    '',
+    '=== Сектора и предикт: результаты кругов и сбросы ===',
+    grep(/\[lap-timing\].*"event":"(session-start|lap-complete|lap-discarded|reset|timing-break)"/, 120) || '(нет итогов расчёта кругов)',
+    '',
+    '=== Сектора и предикт: диагностика (последние события) ===',
+    grep(/\[lap-timing\]/, 250) || '(нет диагностики секторов и предикта)',
+    '',
+    '=== Статусы таблицы: круги выезда OUT ===',
+    grep(/\[table-status\]/, 150) || '(нет наблюдаемых кругов выезда)',
     '',
     '=== Последние строки лога ===',
     tail(400) || '(лог пуст)',

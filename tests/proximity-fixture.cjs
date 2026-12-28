@@ -1,0 +1,34 @@
+// Synthetic native shared-memory buffers. Never open either simulator mapping.
+const {IRacingSdk}=require('../src/telemetry/irsdk'),{LmuSdk}=require('../src/telemetry/lmu');
+const assert=require('node:assert/strict');
+const session=id=>({WeekendInfo:{SessionID:id,SubSessionID:id,TrackName:'qa_f2b',TrackConfigName:'East',TrackLength:'1 km',TrackPitSpeedLimit:'60 kph'},DriverInfo:{DriverCarIdx:0,DriverCarFuelMaxLtr:'50',DriverCarMaxFuelPct:'1',DriverCarRedLine:'8000',Drivers:[0,1,2].map((CarIdx)=>({CarIdx,UserID:100+CarIdx,UserName:['Own','Behind','Ahead'][CarIdx],CarNumber:String(10+CarIdx),CarPath:['gt3','lmp2','gt4'][CarIdx],CarClassID:CarIdx+1,CarClassShortName:['GT3','LMP2','GT4'][CarIdx],CarClassEstLapTime:[100,50,200][CarIdx]}))},SessionInfo:{Sessions:[{SessionNum:0,SessionType:'Race',SessionTime:'unlimited'}]},SplitTimeInfo:{Sectors:[{SectorNum:0,SectorStartPct:0},{SectorNum:1,SectorStartPct:.4},{SectorNum:2,SectorStartPct:.7}]}});
+function frame(t=0,{id=993001,rev=1,tick=1000+Math.round(t*100),patch={},arrayLag=false}={}){
+  const p=.5+t*.01,rear=.44+t*.02,ahead=.56+t*.005;
+  return{connected:true,source:'iracing',tick,sessionVersion:rev,session:session(id),vars:{PlayerCarIdx:0,CamCarIdx:0,SessionNum:0,SessionState:4,SessionTime:100+t,SessionLapsTotal:20,SessionTimeRemain:-1,SessionTimeTotal:-1,IsOnTrack:true,IsReplayPlaying:false,IsInGarage:false,PlayerCarTowTime:0,PlayerCarMyIncidentCount:0,CarIdxTrackSurface:[3,3,3],CarIdxLapDistPct:[arrayLag?.2:p,rear,ahead],CarIdxLap:[2,2,2],CarIdxLapCompleted:[1,1,1],CarIdxOnPitRoad:[false,false,false],LapDistPct:p,Lap:2,LapCompleted:1,PlayerTrackSurface:3,OnPitRoad:false,SessionFlags:4,CarLeftRight:1,CarIdxPosition:[2,3,1],CarIdxClassPosition:[1,1,1],CarIdxBestLapTime:[100,50,200],CarIdxLastLapTime:[100,50,200],LapCurrentLapTime:50+t,LapBestLapTime:100,Speed:10,RPM:6000,Gear:2,Throttle:.5,Brake:0,Clutch:1,SteeringWheelAngle:0,BrakeABSactive:false,EngineWarnings:0,FuelLevel:20,FuelLevelPct:.4,DisplayUnits:1,...patch}};
+}
+const intNames=/^(?:PlayerCarIdx|CamCarIdx|SessionNum|SessionState|SessionLapsTotal|PlayerCarMyIncidentCount|CarIdxTrackSurface|CarIdxLap|CarIdxLapCompleted|Lap|LapCompleted|PlayerTrackSurface|SessionFlags|CarLeftRight|TrackWetness|CarIdxPosition|CarIdxClassPosition|Gear|EngineWarnings|DisplayUnits)$/;
+function irMemory(s){
+  const vars=Object.entries(s.vars||{}).filter(([,x])=>x!==undefined&&x!==null),meta=Buffer.alloc(vars.length*144);let offset=0;
+  const records=vars.map(([name,value],i)=>{const a=Array.isArray(value)?value:[value],type=typeof a[0]==='boolean'?1:intNames.test(name)?2:['SessionTime','SessionTimeRemain','SessionTimeTotal'].includes(name)?5:4,size=type===1?1:type===5?8:4;const o=i*144;meta.writeInt32LE(type,o);meta.writeInt32LE(offset,o+4);meta.writeInt32LE(a.length,o+8);meta.write(name,o+16,32);const r={a,type,size,offset};offset+=a.length*size;return r;});
+  const data=Buffer.alloc(offset);for(const r of records)for(let i=0;i<r.a.length;i++){const o=r.offset+i*r.size,x=r.a[i];if(r.type===1)data.writeUInt8(x?1:0,o);else if(r.type===2)data.writeInt32LE(Number.isInteger(x)?x:-1,o);else if(r.type===5)data.writeDoubleLE(x??NaN,o);else data.writeFloatLE(x??NaN,o);}
+  const yaml=Buffer.from(JSON.stringify(s.session)+'\0','utf8'),head=Buffer.alloc(112);head.writeInt32LE(2,0);head.writeInt32LE(s.connected?1:0,4);head.writeInt32LE(60,8);head.writeInt32LE(s.sessionVersion||1,12);head.writeInt32LE(yaml.length,16);head.writeInt32LE(18000,20);head.writeInt32LE(vars.length,24);head.writeInt32LE(1000,28);head.writeInt32LE(1,32);head.writeInt32LE(data.length,36);head.writeInt32LE(s.tick,48);head.writeInt32LE(40000,52);return{head,meta,yaml,data};
+}
+function lmuBuffers({sc=200,te=200,dist=[500,440,560],pit=[0,0,0],garage=[0,0,0],ids=[400,401,402],phase=5,ownId=400,range=540,precip=0,airTemp=22,trackTemp=30,wind=[0,0,0],wet=0,tod=50400}={}){
+  const scoring=Buffer.alloc(560);scoring.write('QA LMU',0);scoring.writeInt32LE(10,64);scoring.writeDoubleLE(sc,68);scoring.writeDoubleLE(1000,76);scoring.writeInt32LE(20,84);scoring.writeDoubleLE(1000,88);scoring.writeInt32LE(3,104);scoring.writeUInt8(phase,108);scoring.writeUInt8(1,115);scoring.writeDoubleLE(precip,220);scoring.writeDoubleLE(airTemp,228);scoring.writeDoubleLE(trackTemp,236);for(let i=0;i<3;i++)scoring.writeDoubleLE(wind[i],244+8*i);scoring.writeDoubleLE(wet,332);scoring.writeFloatLE(tod,344);
+  const ve=Buffer.alloc(584*3);for(let i=0;i<3;i++){const o=i*584;ve.writeInt32LE(ids[i],o);ve.write(['Own','Behind','Ahead'][i],o+4);ve.write('QA Team #'+(40+i),o+36);ve.writeInt16LE(1,o+100);ve.writeDoubleLE(dist[i],o+104);ve.writeDoubleLE([100,50,200][i],o+144);ve.writeDoubleLE([100,50,200][i],o+168);ve.writeUInt8(i===0?1:0,o+196);ve.writeUInt8(pit[i],o+198);ve.writeUInt8(i+1,o+199);ve.write(['GT3','LMP2','LMP3'][i],o+200);ve.writeDoubleLE([100,50,200][i],o+472);ve.writeUInt8(garage[i],o+507);}
+  const tel=Buffer.alloc(1888),head=Buffer.alloc(4);head[0]=1;head[1]=0;head[2]=1;tel.writeInt32LE(ownId,0);tel.writeDoubleLE(te,12);tel.writeDoubleLE(te-5,24);tel.writeDoubleLE(10,184);tel.writeInt32LE(2,352);tel.writeDoubleLE(6000,356);tel.writeDoubleLE(.5,388);tel.writeDoubleLE(0,396);tel.writeDoubleLE(0,404);tel.writeDoubleLE(0,412);tel.writeDoubleLE(20,524);tel.writeDoubleLE(8000,532);tel.writeFloatLE(range,660);return{scoring,ve,tel,head};
+}
+// Patch only native transport operations; actual SDK decode methods execute.
+function mockTransports(mock,getIr,getLmu){
+  const set=(obj,key,fn)=>mock?mock.method(obj,key,fn):(obj[key]=fn);
+  let cache=null,memory=null;
+  set(IRacingSdk.prototype,'open',function(){this.ptr=true;return true;});
+  set(IRacingSdk.prototype,'close',function(){this.ptr=null;this.vars=null;this.session=null;this.sessionInfoUpdate=-1;});
+  set(IRacingSdk.prototype,'copy',function(off,len,into){const s=getIr();if(!memory||cache!==s){cache=s;memory=irMemory(s||{connected:false,tick:0,session:{},vars:{}});}
+    const b=off===0?memory.head:off===1000?memory.meta:off===18000?memory.yaml:off===40000?memory.data:null;assert.ok(b);assert.equal(b.length,len);if(into){b.copy(into);return into;}return b;});
+  const oldRead=LmuSdk.prototype.read;let buff=null;
+  set(LmuSdk.prototype,'checkProcess',function(){this.running=true;});set(LmuSdk.prototype,'open',function(){this.ptr=true;this.running=true;return true;});set(LmuSdk.prototype,'close',function(){this.ptr=null;});
+  set(LmuSdk.prototype,'copy',function(off,len){const b=off===1632?buff.scoring:off===2192?buff.ve:off===128464?buff.head:off===128468?buff.tel:null;assert.ok(b,'LMU offset '+off);assert.equal(b.length,len);return b;});
+  set(LmuSdk.prototype,'read',function(){this.ptr=true;const x=getLmu();if(!x)return{connected:false};buff=lmuBuffers(x);return oldRead.call(this);});
+}
+module.exports={session,frame,irMemory,lmuBuffers,mockTransports};

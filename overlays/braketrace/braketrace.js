@@ -1,4 +1,5 @@
-import { connect, setupPage, cssVar, onPalette } from '/common/overlay.js';
+import { timingReceiver } from '/common/timing-freshness.js';
+import { connect, setupPage, cssVar, onPalette, onDesignChange } from '/common/overlay.js';
 
 const params = setupPage();
 const FORCE = params.get('force') === '1';   // превью: синтетические кривые, чтобы было видно, как выглядит
@@ -50,16 +51,22 @@ function lane(c, m, ref, mine, lo, hi, color, zones) {
   const y0 = Y(lo < 0 ? 0 : lo);
   g.beginPath(); g.moveTo(0, y0); g.lineTo(w, y0); g.stroke();
   // эталон — заливка от нулевой линии
-  g.beginPath(); g.moveTo(X(0), y0);
-  for (let k = 0; k < n; k++) g.lineTo(X(k), Y(Math.max(lo, Math.min(hi, ref[k]))));
-  g.lineTo(X(n - 1), y0); g.closePath();
-  g.fillStyle = color; g.globalAlpha = 0.28; g.fill(); g.globalAlpha = 1;
-  g.strokeStyle = color; g.globalAlpha = 0.55; g.lineWidth = 1.2 * dpr; g.stroke(); g.globalAlpha = 1;
+  // Fill each covered segment separately. Unknown reference samples are not a zero pedal/steering value.
+  for(let a=0;a<n;){
+    if(!Number.isFinite(ref[a])){a++;continue;}
+    let b=a;while(b+1<n&&Number.isFinite(ref[b+1]))b++;
+    g.beginPath();g.moveTo(X(a),y0);
+    for(let k=a;k<=b;k++)g.lineTo(X(k),Y(Math.max(lo,Math.min(hi,ref[k]))));
+    g.lineTo(X(b),y0);g.closePath();
+    g.fillStyle=color;g.globalAlpha=.28;g.fill();g.globalAlpha=1;
+    g.strokeStyle=color;g.globalAlpha=.55;g.lineWidth=1.2*dpr;g.stroke();g.globalAlpha=1;
+    a=b+1;
+  }
   // ваш след
   g.beginPath();
   let pen = false;
   for (let k = 0; k < n; k++) {
-    if (mine[k] == null) { pen = false; continue; }
+    if (!Number.isFinite(mine[k])) { pen = false; continue; }
     const x = X(k), y = Y(Math.max(lo, Math.min(hi, mine[k])));
     if (pen) g.lineTo(x, y); else { g.moveTo(x, y); pen = true; }
   }
@@ -76,11 +83,14 @@ function render() {
   root.classList.remove('hidden');
   lane(cBrk, m, m.refBrk, m.myBrk, 0, 1, brkColor(), m.zones);
   lane(cStr, m, m.refSteer, m.mySteer, -m.steerMax, m.steerMax, strColor(), null);
-  document.getElementById('valBrk').innerHTML = `эталон <b>${Math.round((m.refBrakeNow || 0) * 100)}%</b> · вы <span class="me">${Math.round((m.brake || 0) * 100)}%</span>`;
-  document.getElementById('valStr').innerHTML = `эталон <b>${Math.round(m.refSteerNow || 0)}°</b> · вы <span class="me">${Math.round(m.steer || 0)}°</span>`;
+  const fmt=(v,k,u)=>Number.isFinite(v)?`${Math.round(v*k)}${u}`:'—';
+  document.getElementById('valBrk').innerHTML = `эталон <b>${fmt(m.refBrakeNow,100,'%')}</b> · вы <span class="me">${fmt(m.brake,100,'%')}</span>`;
+  document.getElementById('valStr').innerHTML = `эталон <b>${fmt(m.refSteerNow,1,'°')}</b> · вы <span class="me">${fmt(m.steer,1,'°')}</span>`;
 }
 
 onPalette(render);
 window.addEventListener('resize', render);
-connect('braketrace', (msg) => { model = msg.data; render(); });
+onDesignChange(render); // cached presentation only
+const receiver=timingReceiver(m=>{model=m;render();});connect('braketrace',receiver.push);
+setInterval(()=>receiver.expire(),100);
 if (FORCE) setInterval(render, 60);

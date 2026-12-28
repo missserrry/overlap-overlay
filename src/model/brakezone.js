@@ -4,11 +4,13 @@
 // Запись общая для обоих оверлеев (advance), чтобы работал любой из них по отдельности.
 // Всё важное пишется в лог со строкой «[training]»: по ней друг может прислать отчёт («Если что-то сломалось» в настройках).
 const { trackLengthM } = require('./common');
-const { compareZone, STEP } = require('./training');
+const {readOwnTelemetry,routeKnown,bool}=require('./own-telemetry');
+const {performance}=require('node:perf_hooks');
+const { comparisonGroups, compareGroup, earlyResult, STEP, makeGrid, blockRange, writeCell, referenceCompatibility } = require('./training');
 
-const AFTER = 40;        // оцениваем зону, когда отъехали от её конца на столько метров (там апекс)
 const MAX_FILL = 60;     // больше этого между двумя кадрами — телепорт (боксы, перезапуск), ряд не тянем
 const KPH = 3.6;
+const RESULT_DWELL_S=1, FRESH_MS=1000, EPS=1e-8;
 const KEYS = ['speed', 'brk', 'thr', 'steer'];
 
 // ---------- лог ----------
@@ -23,24 +25,65 @@ const fs1 = (n) => (Number.isFinite(n) ? `${n >= 0 ? '+' : '−'}${Math.abs(n).t
 let rec = null;          // состояние записи для текущего эталона
 let frameKey = null, frameOut = null;   // один расчёт на кадр сервера, даже если подписаны оба оверлея
 let lastStatus = '';
+let sourceStamp=null,frameRef=null,generation=0;
 
-function maxAbs(a) { let m = 0; for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i])); return m; }
+function maxAbs(a) { let m = 0; for (let i = 0; i < (a?.length||0); i++) if(Number.isFinite(a[i]))m=Math.max(m,Math.abs(a[i])); return m; }
 
-function fresh(ref) {
+function fresh(ref,key) {
   const r = {
-    ref, lapNo: 0, last: -1, lastVals: null,
-    grid: { n: ref.n, step: STEP, speed: new Float32Array(ref.n), brk: new Float32Array(ref.n), thr: new Float32Array(ref.n), steer: new Float32Array(ref.n) },
+    ref,key,lapNo:0,last:-1,lastD:null,lastVals:null,lastTime:null,logicalLap:null,lastCompleted:null,mismatchAt:null,
+    groups:comparisonGroups(ref),nextGroup:0,nextItem:0,used:new Set(),
+    grid: makeGrid(ref.n),
     done: new Set(),     // зоны, уже оценённые на этом круге
-    results: new Map(),  // id зоны → оценка (последняя)
-    lastId: null,        // какая зона оценена последней
+    // One id is finalized once per observed lap. Delivery is separate from association.
     refSteerMax: Math.max(90, Math.ceil(maxAbs(ref.steer) / 30) * 30),
   };
-  newLapStats(r);
+  resetDelivery(r);newLapStats(r);
   return r;
 }
 
+// Results are ordered by stable (generation, seq) and physical observed lap.
+// Do not consume multiple entries in one model frame. Keep the whole current
+// and previous lap archive, plus any older unshown entries. Queue size is
+// bounded by at least two full reference laps; pathological old backlog is
+// explicitly counted instead of silently vanishing (all emitted in batches).
+function resetDelivery(r){
+  r.resultGeneration=++generation;r.resultSeq=0;r.resultFrameSeq=0;
+  r.results=new Map();r.pending=[];r.resultBatch=[];r.currentResult=null;
+  r.shownAt=null;r.expiredResults=0;
+}
+function publishResult(r,t){
+  const maxPending=Math.max(32,2*r.ref.zones.length);
+  if(!r.currentResult||r.pending.length&&t-r.shownAt>=RESULT_DWELL_S-EPS){
+    if(r.pending.length){r.currentResult=r.pending.shift();r.shownAt=t;}
+  }
+  if(r.pending.length>maxPending){
+    // With at most one result per zone per lap, anything over two full laps'
+    // capacity necessarily belongs to older laps. It has already been
+    // exposed in resultBatch; explicitly report only the unshown expiry.
+    const extra=r.pending.length-maxPending;
+    r.pending.splice(0,extra);r.expiredResults+=extra;
+  }
+  const retained=new Set(r.pending.map(x=>x.seq));
+  if(r.currentResult)retained.add(r.currentResult.seq);
+  r.results.forEach((entry,k)=>{
+    if(entry.lapNo<r.lapNo-1&&!retained.has(k))r.results.delete(k);
+  });
+  r.resultFrameSeq++;
+}
+function resultView(r,e){
+  const invalid=e.missed||e.unknown;
+  return {id:e.id,generation:e.generation,seq:e.seq,lapNo:e.lapNo,
+    lapOffset:r.lapNo-e.lapNo,previousLap:e.lapNo<r.lapNo,
+    missed:e.missed,unknown:!!e.unknown,
+    startDelta:e.startDelta??null,
+    entrySpeedDelta:invalid?null:e.entrySpeedDelta*KPH,
+    minSpeedDelta:invalid?null:e.minSpeedDelta*KPH,
+    peakDelta:invalid?null:e.peakDelta};
+}
+
 function newLapStats(r) {
-  r.stats = { frames: 0, sumStep: 0, maxStep: 0, jumps: 0, steerMax: 0, brkMax: 0, startD: null, zones: 0, missed: 0, started: Date.now() };
+  r.stats = { frames: 0, sumStep: 0, maxStep: 0, jumps: 0, steerMax: 0, brkMax: 0, startD: null, zones: 0, missed: 0, unknown:0, started: Date.now() };
 }
 
 function describeRef(ref) {
@@ -55,26 +98,57 @@ function lapSummary(r) {
   info(`круг ${r.lapNo} завершён: кадров ${s.frames} за ${((Date.now() - s.started) / 1000).toFixed(0)} с, шаг по дистанции ср. ${(s.sumStep / Math.max(1, s.frames - 1)).toFixed(1)} м, макс. ${f0(s.maxStep)} м, скачков ${s.jumps}; зон оценено ${s.zones} (не тормозил ${s.missed}) из ${r.ref.zones.length}; тормоз до ${s.brkMax.toFixed(2)}, руль до ±${f0(s.steerMax)}° (у эталона ±${f0(maxAbs(r.ref.steer))}°)${start}`);
 }
 
-function record(r, d, vals) {
-  const g = r.grid, st = r.stats;
-  const i = Math.min(g.n - 1, Math.max(0, Math.floor(d / STEP)));
+function record(r, d, vals, t) {
+  const g=r.grid,st=r.stats;
+  const i=Math.min(g.n-1,Math.max(0,Math.round(d/STEP))),dt=r.lastTime==null?null:t-r.lastTime;
   st.frames++;
-  st.brkMax = Math.max(st.brkMax, vals.brk);
-  st.steerMax = Math.max(st.steerMax, Math.abs(vals.steer));
-  if (st.startD == null) st.startD = d;
-  if (r.last >= 0 && i > r.last && i - r.last <= MAX_FILL && r.lastVals) {
-    st.sumStep += i - r.last; st.maxStep = Math.max(st.maxStep, i - r.last);
-    // кадры идут с шагом в несколько метров: промежутки заполняем линейно
-    for (let k = r.last + 1; k <= i; k++) {
-      const f = (k - r.last) / (i - r.last);
-      for (const key of KEYS) g[key][k] = r.lastVals[key] + (vals[key] - r.lastVals[key]) * f;
+  if(Number.isFinite(vals.brk))st.brkMax=Math.max(st.brkMax,vals.brk);
+  if(Number.isFinite(vals.steer))st.steerMax=Math.max(st.steerMax,Math.abs(vals.steer));
+  if(st.startD==null)st.startD=d;
+  if(r.lastD!=null&&d<r.lastD)return; // small backwards noise: keep one physical pass
+  const step=r.lastD==null?null:d-r.lastD;
+  if(step>0&&step<=MAX_FILL&&r.lastVals&&dt>0&&dt<=1.5){
+    st.sumStep+=step;st.maxStep=Math.max(st.maxStep,step);
+    for(let k=Math.max(0,Math.ceil(r.lastD/STEP));k<=Math.min(g.n-1,Math.floor(d/STEP));k++){
+      const f=(k*STEP-r.lastD)/step,values={};
+      for(const key of KEYS){const a=r.lastVals[key],b=vals[key];values[key]=Number.isFinite(a)&&Number.isFinite(b)?a+(b-a)*f:NaN;}
+      writeCell(g,k,values);
     }
-  } else {
-    if (r.last >= 0 && Math.abs(i - r.last) > MAX_FILL) { st.jumps++; debug(`скачок дистанции ${f0(r.last)} → ${f0(i)} м: ряд не тянем`); }
-    for (const key of KEYS) g[key][i] = vals[key];
+  }else if(step>MAX_FILL||step!=null&&!(dt>0&&dt<=1.5)){
+    if(step>MAX_FILL)st.jumps++;
+    blockRange(g,r.lastD+STEP,d);
   }
-  r.last = i;
-  r.lastVals = vals;
+  writeCell(g,i,vals);
+  r.last=i;r.lastD=d;r.lastVals=vals;r.lastTime=t;
+}
+function finishGroups(r,through,final=false) {
+  const save=res=>{
+    if(r.done.has(res.id))return;
+    r.done.add(res.id);const entry={...res,generation:r.resultGeneration,seq:++r.resultSeq,lapNo:r.lapNo};
+    r.results.set(entry.seq,entry);r.pending.push(entry);r.resultBatch.push(entry);
+    if(!res.unknown&&!res.missed)r.used.add(res.start/STEP);
+    if(res.unknown){r.stats.unknown++;debug('zone '+res.id+': unavailable or ambiguous association');}
+    else if(res.missed){r.stats.missed++;debug('zone '+res.id+': no separately observed braking');}
+    else{r.stats.zones++;debug('zone '+res.id+': observed delta '+fs1(res.startDelta));}
+  };
+  while(r.nextGroup<r.groups.length){
+    const whole=r.groups[r.nextGroup],group={...whole,items:whole.items.slice(r.nextItem)};
+    if(!group.items.length){r.nextGroup++;r.nextItem=0;continue;}
+    if(final&&through<group.items[0].to)break;
+    if(!final&&through<group.readyAt){
+      const res=earlyResult(r.ref,r.grid,group,{through,used:r.used});
+      if(!res)break;
+      save(res);r.nextItem++;continue;
+    }
+    const results=compareGroup(r.ref,r.grid,group,{through,final,used:r.used});
+    if(!results){
+      const res=earlyResult(r.ref,r.grid,group,{through,used:r.used});
+      if(!res)break;
+      save(res);r.nextItem++;continue;
+    }
+    for(const res of results)save(res);
+    r.nextGroup++;r.nextItem=0;
+  }
 }
 
 function status(s) {
@@ -85,52 +159,90 @@ function status(s) {
 
 // Один шаг: записать кадр, оценить пройденные зоны. Возвращает { active:false, reason } или { active:true, r, d, vals, v }.
 function advance(race, ref) {
-  if (frameKey === race && frameOut) return frameOut;
-  frameKey = race;
+  if (frameKey === race && frameRef===ref && frameOut) return frameOut;
+  frameKey = race;frameRef=ref;
   frameOut = step(race, ref);
   return frameOut;
 }
 
 function step(race, ref) {
-  const v = race.vars || {};
-  const me = race.ref;
-  if (!ref) { status('нет эталона'); return { active: false, reason: 'noref' }; }
-  if (!me || !me.inWorld || me.carIdx !== v.PlayerCarIdx) { status('вы не на трассе'); return { active: false, reason: 'idle' }; }
-  const len = trackLengthM(race);
-  if (!len || Math.abs(len - ref.length) / ref.length > 0.015) {
-    status(`другая трасса: длина сессии ${len ? f0(len) : '—'} м, эталона ${f0(ref.length)} м («${ref.track}»)`);
-    return { active: false, reason: 'track', refTrack: ref.track, refLength: ref.length, length: len || null };
+  const v=race.vars||{},own=readOwnTelemetry(race),me=own.car;
+  const inactive=(reason,extra={},keepStamp=false)=>{rec=null;if(!keepStamp)sourceStamp=null;status(reason);return{active:false,reason,...extra};};
+  if(!ref)return inactive('noref');
+  if(!me||bool(v.IsReplayPlaying)===true||bool(v.IsInGarage)===true||v.PlayerCarTowTime>0||Number.isFinite(v.Gear)&&v.Gear<0)return inactive('idle');
+  const mismatch=referenceCompatibility({...race,ref:me},ref);
+  if(mismatch)return inactive(mismatch,{refTrack:ref.track,refLength:ref.length});
+  if(!routeKnown(own)||own.surface!==3||own.pit!==false)return inactive('data');
+  const len=trackLengthM(race);
+  if(!(len>0)||Math.abs(len-ref.length)/ref.length>.015)return inactive('track',{refTrack:ref.track,refLength:ref.length,length:len||null});
+  const pct=own.p,t=v.SessionTime;
+  if(pct==null||own.rawLap==null||!Number.isFinite(t))return inactive('data');
+  const key=JSON.stringify([race.source,race.fuelSessionKey,race.trackIdentity,me.carIdx,me.userId,me.name,me.number,me.carId,!!v.IsReplayPlaying]);
+  // Only an advancing source clock is fresh. This Training-specific guard
+  // also prevents a paused repeated frame from draining or rearming results;
+  // the future common freshness contract can subsume this stamp.
+  const managed=race.sourceObservation!=null;
+  const now=managed?race.sourceObservation.at:performance.now(),sameIdentity=sourceStamp?.key===key&&sourceStamp.ref===ref;
+  const duplicate=sameIdentity&&t===sourceStamp.t;
+  if(!managed&&duplicate&&now-sourceStamp.at>=FRESH_MS)return inactive('stale',{},true);
+  if(!sameIdentity||t<sourceStamp.t||!managed&&!duplicate&&now-sourceStamp.at>=FRESH_MS)rec=null;
+  if(!duplicate)sourceStamp={key,ref,t,at:now};
+  const d=pct*ref.length;
+  if(duplicate){
+    // An invalid or contradictory same-time sample cannot restart the queue.
+    if(!rec?.lastVals||rec.ref!==ref||rec.key!==key)return inactive('data',{},true);
+    if(Math.abs(d-rec.lastD)>.5)return inactive('data',{},true);
+    return{active:true,r:rec,d:rec.lastD,vals:rec.lastVals,v};
   }
-  const pct = v.CarIdxLapDistPct?.[me.carIdx];
-  if (!(pct >= 0)) { status('нет дистанции круга'); return { active: false, reason: 'idle' }; }
-  status('работает');
-
-  if (!rec || rec.ref !== ref) { rec = fresh(ref); describeRef(ref); }
-  const d = pct * ref.length;
-  if (rec.last >= 0 && d < rec.last * STEP - ref.length / 2) {
-    // пересекли линию старта/финиша: новый круг. Оценки прошлого круга остаются на экране, пока их не заменят новые
-    lapSummary(rec);
-    rec.lapNo++;
-    rec.grid = fresh(ref).grid; rec.done = new Set(); rec.last = -1; rec.lastVals = null;
-    newLapStats(rec);
+  if(!rec||rec.ref!==ref||rec.key!==key||rec.lastTime!=null&&(t<rec.lastTime||t-rec.lastTime>1.5)){
+    rec=fresh(ref,key);describeRef(ref);
   }
-  const vals = { speed: Number.isFinite(v.Speed) ? v.Speed : 0, brk: v.Brake || 0, thr: v.Throttle || 0, steer: (v.SteeringWheelAngle || 0) * 180 / Math.PI };
-  record(rec, d, vals);
-
-  // оцениваем зоны, которые только что проехали
-  for (const z of ref.zones) {
-    if (rec.done.has(z.id)) continue;
-    const past = d - z.end;
-    if (past >= AFTER && past < AFTER + 250) {
-      rec.done.add(z.id);
-      const res = compareZone(ref, rec.grid, z);
-      rec.results.set(z.id, res);
-      rec.lastId = z.id;
-      if (res.missed) { rec.stats.missed++; debug(`Т${z.id}: не тормозил (эталон начинал на ${f0(z.start)} м)`); }
-      else { rec.stats.zones++; debug(`Т${z.id}: ${res.startDelta < 0 ? 'раньше' : 'позже'} на ${f0(Math.abs(res.startDelta))} м (вы ${f0(res.start)} м, эталон ${f0(z.start)} м), вход ${fs1(res.entrySpeedDelta * KPH)} км/ч, апекс ${fs1(res.minSpeedDelta * KPH)} км/ч, пик ${res.peak.toFixed(2)} (эталон ${z.peak.toFixed(2)})`); }
-    } else if (past >= AFTER + 250 && d > z.end) rec.done.add(z.id);   // вставали посреди круга: эту зону не видели
+  rec.resultBatch=[];
+  const old=rec.lastD,dt=rec.lastTime!=null?t-rec.lastTime:null;
+  const wrap=old!=null&&old>ref.length*.9&&d<ref.length*.1;
+  const step=old==null?0:d-old+(wrap?ref.length:0);
+  // Longitudinal progress cannot exceed a conservative endpoint speed bound
+  // plus large acceleration/measurement tolerance. Speed is magnitude, not
+  // inferred track velocity; absence keeps only the absolute physical bound.
+  const speeds=rec.lastVals&&Number.isFinite(rec.lastVals.speed)&&Number.isFinite(v.Speed)&&rec.lastVals.speed>=0&&v.Speed>=0;
+  const speedBound=speeds&&dt>0?Math.max(rec.lastVals.speed,v.Speed)*dt+20*dt*dt+2:Infinity;
+  let reset=old!=null&&(!(dt>0&&dt<=1.5)||step<-.5||step>Math.min(MAX_FILL,150*dt+2,speedBound));
+  if(old!=null&&!reset){
+    const expected=(rec.logicalLap??own.rawLap)+(wrap?1:0);
+    const early=own.rawLap===expected+1&&pct>.9,late=own.rawLap===expected-1&&(wrap||rec.mismatchAt!=null);
+    if(own.rawLap===expected)rec.mismatchAt=null;
+    else if(early||late)rec.mismatchAt??=t;
+    else reset=true;
+    if(rec.mismatchAt!=null&&t-rec.mismatchAt>5)reset=true;
+    if(own.completed!=null&&rec.lastCompleted!=null&&(own.completed<rec.lastCompleted||own.completed-rec.lastCompleted>1))reset=true;
+    rec.logicalLap=expected;
   }
-  return { active: true, r: rec, d, vals, v };
+  if(reset){rec=fresh(ref,key);rec.logicalLap=own.rawLap;}
+  else if(old==null)rec.logicalLap=own.rawLap;
+  if(!reset&&old!=null&&d<old-ref.length/2){
+    // Only an observed forward line crossing can complete the previous lap.
+    const wrap=ref.length-old+d;
+    if(old>ref.length*.9&&d<ref.length*.1&&wrap>=0&&wrap<=Math.min(MAX_FILL,150*dt+2)&&rec.lastTime!=null&&t>rec.lastTime){
+      finishGroups(rec,rec.last,true);lapSummary(rec);rec.lapNo++;
+      rec.grid=makeGrid(ref.n);rec.done=new Set();rec.nextGroup=0;rec.nextItem=0;rec.used=new Set();rec.last=-1;rec.lastD=null;rec.lastVals=null;newLapStats(rec);
+    }else rec=fresh(ref,key);
+  }else if(!reset&&old!=null&&d<old-.5){
+    // Reversal/teleport invalidates the observed course, not a brake result.
+    rec=fresh(ref,key);
+  }
+  const pedal=x=>Number.isFinite(x)&&x>=-.02&&x<=1.02?Math.max(0,Math.min(1,x)):NaN;
+  const vals={speed:Number.isFinite(v.Speed)&&v.Speed>=0?v.Speed:NaN,brk:pedal(v.Brake),thr:pedal(v.Throttle),steer:Number.isFinite(v.SteeringWheelAngle)?v.SteeringWheelAngle*180/Math.PI:NaN};
+  if(!Number.isFinite(vals.speed)||!Number.isFinite(vals.brk)){
+    if(rec.lastD!=null)blockRange(rec.grid,Math.min(rec.lastD,d),Math.max(rec.lastD,d));
+    // Do not continue displaying or draining a result on missing physics.
+    resetDelivery(rec);rec.last=-1;rec.lastD=null;rec.lastVals=null;rec.lastTime=t;status('data');return{active:false,reason:'data'};
+  }
+  status('works');
+  rec.lastCompleted=own.completed;
+  record(rec,d,vals,t);
+  finishGroups(rec,rec.last);
+  publishResult(rec,t);
+  return{active:true,r:rec,d,vals,v};
 }
 
 // ---------- оверлей «Торможение» ----------
@@ -149,7 +261,7 @@ function buildBrakeZone(race, ref) {
   }
   const show = inZone ? { z: inZone, ahead: 0 } : next;
   const zinfo = (z) => ({ id: z.id, entrySpeed: z.entrySpeed * KPH, minSpeed: z.minSpeed * KPH, peak: z.peak, length: z.end - z.start });
-  const last = r.lastId != null ? r.results.get(r.lastId) : null;
+  const last=r.currentResult?resultView(r,r.currentResult):null;
   return {
     active: true,
     dist: d,
@@ -158,13 +270,12 @@ function buildBrakeZone(race, ref) {
     imperial: v.DisplayUnits === 0,
     count: ref.zones.length,
     zone: show ? { ...zinfo(show.z), ahead: show.ahead, inside: !!inZone } : null,
-    last: last ? {
-      id: last.id, missed: last.missed,
-      startDelta: last.startDelta ?? null,
-      entrySpeedDelta: last.missed ? null : last.entrySpeedDelta * KPH,
-      minSpeedDelta: last.missed ? null : last.minSpeedDelta * KPH,
-      peakDelta: last.missed ? null : last.peakDelta,
-    } : null,
+    last,
+    resultFrame:{generation:r.resultGeneration,seq:r.resultFrameSeq,sourceTime:sourceStamp?.t},
+    resultBatch:r.resultBatch.map(e=>resultView(r,e)),
+    results:[...r.results.values()].map(e=>resultView(r,e)),
+    pendingResults:r.pending.length,expiredResults:r.expiredResults,
+
     refTime: ref.time,
   };
 }
@@ -182,13 +293,13 @@ function buildBrakeTrace(race, ref) {
   for (let k = 0; k < n; k++) {
     const dist = d - BACK + k * TSTEP;
     const ri = Math.min(ref.n - 1, Math.max(0, Math.round((((dist % L) + L) % L) / STEP)));
-    refBrk[k] = +ref.brk[ri].toFixed(3);
-    refSteer[k] = Math.round(ref.steer[ri]);
+    refBrk[k] = Number.isFinite(ref.brk[ri]) ? +ref.brk[ri].toFixed(3) : null;
+    refSteer[k] = Number.isFinite(ref.steer[ri]) ? Math.round(ref.steer[ri]) : null;
     // ваш след — только пройденное на этом круге
     const gi = Math.floor(dist / STEP);
     const mine = dist >= 0 && dist <= d && gi < g.n;
-    myBrk[k] = mine ? +g.brk[gi].toFixed(3) : null;
-    mySteer[k] = mine ? Math.round(g.steer[gi]) : null;
+    myBrk[k] = mine && Number.isFinite(g.brk[gi]) ? +g.brk[gi].toFixed(3) : null;
+    mySteer[k] = mine && Number.isFinite(g.steer[gi]) ? Math.round(g.steer[gi]) : null;
   }
   // зоны эталона в окне — полосами; круг замкнут, поэтому проверяем и соседний оборот
   const zones = [];
@@ -200,13 +311,13 @@ function buildBrakeTrace(race, ref) {
     active: true, back: BACK, fwd: FWD, step: TSTEP,
     refBrk, myBrk, refSteer, mySteer, zones,
     steerMax: r.refSteerMax,
-    brake: vals.brk, steer: vals.steer,
-    refBrakeNow: ref.brk[Math.min(ref.n - 1, Math.round(d / STEP))],
-    refSteerNow: ref.steer[Math.min(ref.n - 1, Math.round(d / STEP))],
+    brake: vals.brk, steer: Number.isFinite(vals.steer)?vals.steer:null,
+    refBrakeNow: Number.isFinite(ref.brk[Math.min(ref.n-1,Math.round(d/STEP))])?ref.brk[Math.min(ref.n-1,Math.round(d/STEP))]:null,
+    refSteerNow: Number.isFinite(ref.steer[Math.min(ref.n-1,Math.round(d/STEP))])?ref.steer[Math.min(ref.n-1,Math.round(d/STEP))]:null,
   };
 }
 
 // Новый эталон — записанный круг больше не к месту
-function resetBrakeZone() { rec = null; frameKey = null; frameOut = null; lastStatus = ''; }
+function resetBrakeZone() { rec=null;frameKey=null;frameRef=null;frameOut=null;sourceStamp=null;lastStatus=''; }
 
-module.exports = { buildBrakeZone, buildBrakeTrace, resetBrakeZone, setLog };
+module.exports = { buildBrakeZone, buildBrakeTrace, advanceTraining:advance, resetBrakeZone, setLog };

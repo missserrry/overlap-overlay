@@ -9,6 +9,8 @@ html, body { height: 100%; }
 .sec .lbl { position: relative; z-index: 1; font-size: 0.62em; letter-spacing: 0.04em; color: rgba(255, 255, 255, 0.6); line-height: 1; }
 .sec .val { position: relative; z-index: 1; font-size: 1.1em; font-variant-numeric: tabular-nums; line-height: 1.1; color: #fff; }
 .sec.wait .val { color: rgba(255, 255, 255, 0.4); }
+/* Numeric units/signs are an atom; responsive paging gives them actual width. */
+.sec .val, .sec .lbl { white-space: nowrap; }
 /* заливка проезжаемого сектора */
 .sec .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: color-mix(in srgb, var(--accent, #4696c8) 55%, transparent); }
 .sec.live .fill { transition: width 120ms linear; }
@@ -18,3 +20,8 @@ html, body { height: 100%; }
 .sec.ul.slow .line { background: var(--sec-slow, #ff3b30); }
 .sec.fast .val { color: var(--sec-fast-text, #8af59b); }
 .sec.slow .val { color: var(--sec-slow-text, #ff8b82); }
+
+.sec.stale .val { opacity: 0.5; }
+.sec.time .val { color: rgba(255, 255, 255, 0.85); }
+.sec.dirty .val { color: var(--sec-warn, #fbbf24); }
+.sec.dirty .lbl::after { content: '!'; margin-left: 0.15em; color: var(--sec-warn, #fbbf24); }

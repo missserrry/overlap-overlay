@@ -1,0 +1,16 @@
+/* 0.18.0 Redesign: accepted local HUD design; Classic native CSS is untouched. */
+html[data-design="redesign"]{--v-hair:rgba(222,229,234,.18);--v-grid:rgba(222,229,234,.12);--v-muted:var(--text-dim,#b1bbc3);--v-deep:rgb(var(--bg-rgb) / min(1,var(--bg-a)));--v-corner:6px;--v-key:#e2b93b;}
+html[data-design="redesign"] :is(.pd,.absw,.bz,.bt,.pl){isolation:isolate;background:none;border-radius:0;text-shadow:none;}
+html[data-design="redesign"] :is(.pd,.absw,.bz,.bt,.pl)::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--v-deep);clip-path:polygon(0 0,calc(100% - var(--v-corner)) 0,100% var(--v-corner),100% 100%,var(--v-corner) 100%,0 calc(100% - var(--v-corner)));pointer-events:none;}
+html[data-design="redesign"] :is(.pd b,.bz .dist b,.bz .spd b,.bt .vals b,.bt .vals .me,.pl .spd b){font-family:"Montserrat",sans-serif;font-variant-numeric:tabular-nums;font-weight:600;}
+/* BrakeTrace: keep actual canvas paths/reference gaps and now cursor, make semantic lane headings useful. */
+html[data-design="redesign"] .bt{padding:.52em .62em;gap:.27em;font-size:calc(clamp(11px,2.7vw,21px) * var(--scale,1));}
+html[data-design="redesign"] .bt .head{font-size:.79em;letter-spacing:.035em;color:var(--v-muted);line-height:1.15;gap:.35em;white-space:nowrap;}
+html[data-design="redesign"] .bt .head>span:first-child{font-weight:700;color:var(--text);flex:none;}
+html[data-design="redesign"] .bt .vals{font-size:1.04em;letter-spacing:0;white-space:nowrap;}
+html[data-design="redesign"] .bt .vals b{font-size:1.07em;}
+html[data-design="redesign"] .bt .vals .me{color:var(--text);font-size:1.1em;}
+html[data-design="redesign"] .bt #valBrk b{color:var(--d-brk,#ff3b30);}
+html[data-design="redesign"] .bt #valStr b{color:var(--accent,#35d0e6);}
+html[data-design="redesign"] .bt canvas{border-radius:1px;border:1px solid var(--v-hair);background:rgba(255,255,255,.025);}
+@media(max-width:360px){html[data-design="redesign"] .bt .head{font-size:.72em;letter-spacing:0;}html[data-design="redesign"] .bt .vals{font-size:1em;}html[data-design="redesign"] .bt{padding:.42em .45em;}}

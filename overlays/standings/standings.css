@@ -26,6 +26,8 @@
 .standings .class-head-r { height: 1.6em; font-size: 0.75em; margin-top: 0.35em; }
 
 .standings .row { height: 1.928em; }           /* 27px — компактнее, как в эталоне */
+.standings .sep { position: relative; }
+.standings .sep span { position: absolute; left: 0.5em; top: 50%; transform: translateY(-50%); font-size: 0.55em; line-height: 1; color: var(--text-dim); }
 .standings .name { font-size: 1em; }
 .standings .pos { width: 2.1em; background: none; }
 .standings .row.player .pos { background: var(--player-strong); }

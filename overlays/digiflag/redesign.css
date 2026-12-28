@@ -1,0 +1,7 @@
+/* Approved digiflag presentation; scoped, no model logic. */
+:where(html[data-design="redesign"]) .led-panel{border-radius:1.8%;background:var(--flag-panel,#35383d);box-shadow:inset 0 0 0 1px var(--border),0 0 .50em var(--glow)}
+:where(html[data-design="redesign"]) .led-panel i.on{box-shadow:0 0 .25em color-mix(in srgb,var(--c) 55%,transparent)}
+:where(html[data-design="redesign"]) .flag-code{border-radius:1px;background:#10171d;color:#fff}
+@media(prefers-reduced-motion:reduce){
+:where(html[data-design="redesign"]) .led-panel,:where(html[data-design="redesign"]) .led-panel i,:where(html[data-design="redesign"]) .flagbox{transition:none!important}
+}

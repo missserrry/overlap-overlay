@@ -5,6 +5,7 @@
 // На выходе — снимок в том же виде, что у iRacing (vars + session), чтобы модели оверлеев работали без изменений.
 const koffi = require('koffi');
 const { execFile } = require('child_process');
+const {bool}=require('../model/own-telemetry');
 
 const MAP_NAME = 'LMU_Data';
 const FILE_MAP_READ = 0x0004;
@@ -32,7 +33,7 @@ const VE = {
 };
 // TelemInfoV01
 const TE = {
-  elapsed: 12, lapStartET: 24, localVel: 184, gear: 352, rpm: 356, water: 364, oil: 372,
+  id: 0, elapsed: 12, lapStartET: 24, localVel: 184, gear: 352, rpm: 356, water: 364, oil: 372,
   unfThrottle: 388, unfBrake: 396, unfSteer: 404, unfClutch: 412, fuel: 524, maxRPM: 532, limiter: 604,
   frontTire: 620, visualSteerRange: 660, rearBrakeBias: 664, deltaBest: 696, absActive: 746, limiterActive: 748, model: 796,
 };
@@ -161,21 +162,21 @@ class LmuSdk {
     const n = Math.min(sc.readInt32LE(SC.numVehicles), MAX_CARS);
     const track = cstr(sc, SC.track, 64);
     const et = sc.readDoubleLE(SC.currentET);
-    if (!(n > 0) || !track || !Number.isFinite(et)) return { connected: this.alive(false) };
+    if (!(n >= 0) || !track || !Number.isFinite(et)) return { connected: this.alive(false) };
     const veh = this.copy(OFF.vehicles, n * VEH_SIZE);
     const tel0 = this.copy(OFF.telemetry, TEL_HEAD);
-    const active = Math.min(tel0[0], n);
-    const playerTel = tel0[1];
+    const active = Math.min(tel0[0], MAX_CARS);
+    const playerTel = tel0[2] && tel0[1] < active ? tel0[1] : -1;
     const tel = active > 0 ? this.copy(OFF.telemetry + TEL_HEAD, active * TEL_SIZE) : Buffer.alloc(0);
 
     // свежесть: время сессии движется, либо игра жива (пауза, меню)
-    const player = telemetryTime(tel, playerTel, active);
-    const stamp = et + (player || 0);
+    const built=this.build(sc,veh,n,tel,active,playerTel,track,et);
+    const stamp=JSON.stringify([built.sourceTiming.scoringET,built.sourceTiming.ownET,built.sourceTiming.vehicleId]);
     if (stamp !== this.lastET) { this.lastET = stamp; this.lastChange = Date.now(); }
     const connected = this.alive(Date.now() - this.lastChange < 5000);
     if (!connected) { if (this.running === false) this.close(); return { connected: false }; }
 
-    return { connected: true, tick: Math.round(et * 1000), ...this.build(sc, veh, n, tel, active, playerTel, track, et) };
+    return { connected:true,tick:Math.round(et*1000),...built };
   }
 
   alive(fresh) { return fresh || this.running === true; }
@@ -185,35 +186,44 @@ class LmuSdk {
     const sessionNum = sc.readInt32LE(SC.session);
     const phase = sc.readUInt8(SC.gamePhase);
     const yellowState = sc.readInt8(SC.yellowState);
-    const inRealtime = sc.readUInt8(SC.inRealtime) !== 0;
+    const inRealtime = bool(sc.readUInt8(SC.inRealtime));
     const maxLaps = sc.readInt32LE(SC.maxLaps);
     const endET = sc.readDoubleLE(SC.endET);
+    const wet = sc.readDoubleLE(SC.avgWetness); // LMU average main-path wetness: 0..1
+    // Approximate categories for the iRacing-shaped view: unknown=0, dry=1, wetness bands=2..7.
+    const wetnessCategory = Number.isFinite(wet) && wet >= 0 && wet <= 1 ? 1 + Math.ceil(6 * wet) : 0;
 
     // --- машины
-    let playerIdx = -1;
     const cars = [];
     for (let i = 0; i < n; i++) {
       const o = i * VEH_SIZE;
       const vehicle = cstr(veh, o + VE.vehicle, 64);
       const cls = cstr(veh, o + VE.cls, 32);
       const { team, number } = splitVehicleName(vehicle);
-      const isPlayer = veh.readUInt8(o + VE.isPlayer) !== 0;
-      if (isPlayer) playerIdx = i;
+      const isPlayer = bool(veh.readUInt8(o + VE.isPlayer));
       cars.push({
-        i, o, isPlayer, vehicle, team, number, clsName: cls, klass: classOf(cls),
+        i, o, id: veh.readInt32LE(o + VE.id), isPlayer, vehicle, team, number, clsName: cls, klass: classOf(cls),
         name: cstr(veh, o + VE.driver, 32),
         laps: veh.readInt16LE(o + VE.totalLaps),
         dist: veh.readDoubleLE(o + VE.lapDist),
         best: veh.readDoubleLE(o + VE.bestLap), last: veh.readDoubleLE(o + VE.lastLap),
-        inPits: veh.readUInt8(o + VE.inPits) !== 0, garage: veh.readUInt8(o + VE.garage) !== 0,
+        inPits: bool(veh.readUInt8(o + VE.inPits)), garage: bool(veh.readUInt8(o + VE.garage)),
         place: veh.readUInt8(o + VE.place), finish: veh.readInt8(o + VE.finish), penalties: veh.readInt16LE(o + VE.penalties),
         behindLeader: veh.readDoubleLE(o + VE.behindLeader), timeInto: veh.readDoubleLE(o + VE.timeIntoLap),
         est: veh.readDoubleLE(o + VE.estLap), flag: veh.readUInt8(o + VE.flag),
         pace: /pace/i.test(cls),
       });
     }
-    if (playerIdx < 0 && playerTelIdx < n) playerIdx = playerTelIdx;
-    const me = cars[playerIdx] || null;
+    this.assignSlots(cars, JSON.stringify([track, sessionNum, sc.readFloatLE(SC.startET)]));
+    const slots = Math.max(0, ...cars.map((c) => c.i + 1));
+    const to = Number.isInteger(playerTelIdx) && playerTelIdx >= 0 && playerTelIdx < active &&
+      (playerTelIdx + 1) * TEL_SIZE <= tel.length ? playerTelIdx * TEL_SIZE : -1;
+    const telId = to >= 0 ? tel.readInt32LE(to + TE.id) : null;
+    const matches = telId != null && telId >= 0 ? cars.filter((c) => c.id === telId) : [];
+    const flagged = cars.filter((c) => c.isPlayer===true);
+    const me = flagged.length === 1 ? flagged[0] : flagged.length === 0 && matches.length === 1 ? matches[0] : null;
+    const playerIdx = me?.i ?? -1;
+    const ownTelemetry = me != null && to >= 0 && matches.length === 1 && matches[0] === me;
 
     // --- места внутри класса
     const byClass = new Map();
@@ -238,42 +248,42 @@ class LmuSdk {
       SessionLapsTotal: maxLaps > 0 && maxLaps < 32767 ? maxLaps : 32767,
       SessionState: this.sessionState(phase),
       IsReplayPlaying: false,
-      IsOnTrack: !!me && inRealtime && !me.garage,
-      IsInGarage: !!me && (!inRealtime || me.garage),
-      CarIdxLapDistPct: new Array(n), CarIdxLap: new Array(n), CarIdxLapCompleted: new Array(n), CarIdxEstTime: new Array(n),
-      CarIdxPosition: new Array(n), CarIdxClassPosition: new Array(n), CarIdxF2Time: new Array(n),
-      CarIdxBestLapTime: new Array(n), CarIdxLastLapTime: new Array(n), CarIdxOnPitRoad: new Array(n),
-      CarIdxTrackSurface: new Array(n), CarIdxClass: new Array(n), CarIdxTireCompound: new Array(n).fill(-1),
+      IsOnTrack: me&&inRealtime===true&&me.garage===false?true:me&&me.garage===true||inRealtime===false?false:null,
+      IsInGarage: me?me.garage:null,
+      CarIdxLapDistPct: new Array(slots).fill(-1), CarIdxLap: new Array(slots).fill(-1), CarIdxLapCompleted: new Array(slots).fill(-1), CarIdxEstTime: new Array(slots),
+      CarIdxPosition: new Array(slots), CarIdxClassPosition: new Array(slots), CarIdxF2Time: new Array(slots),
+      CarIdxBestLapTime: new Array(slots), CarIdxLastLapTime: new Array(slots), CarIdxOnPitRoad: new Array(slots),
+      CarIdxTrackSurface: new Array(slots).fill(-1), CarIdxClass: new Array(slots), CarIdxTireCompound: new Array(slots).fill(-1),
       AirTemp: sc.readDoubleLE(SC.ambientTemp), TrackTemp: sc.readDoubleLE(SC.trackTemp), TrackTempCrew: sc.readDoubleLE(SC.trackTemp),
-      Precipitation: sc.readDoubleLE(SC.raining), TrackWetness: Math.round(sc.readDoubleLE(SC.avgWetness) * 7),
+      Precipitation: sc.readDoubleLE(SC.raining), TrackWetness: wetnessCategory,
       WindVel: Math.hypot(sc.readDoubleLE(SC.wind), sc.readDoubleLE(SC.wind + 8), sc.readDoubleLE(SC.wind + 16)),
       SessionTimeOfDay: sc.readFloatLE(SC.timeOfDay), DisplayUnits: 1,
     };
     for (const c of cars) {
-      const pct = trackLen > 0 ? ((c.dist % trackLen) + trackLen) % trackLen / trackLen : 0;
-      const away = c.garage;
+      const pct = Number.isFinite(trackLen) && trackLen > 0 && Number.isFinite(c.dist)
+        ? ((c.dist % trackLen) + trackLen) % trackLen / trackLen : -1;
+      const away = c.garage===true;
       vars.CarIdxLapDistPct[c.i] = away ? -1 : pct;
-      vars.CarIdxLap[c.i] = c.laps + 1;
+      vars.CarIdxLap[c.i] = Number.isSafeInteger(c.laps)&&c.laps>=0?c.laps+1:-1;
       vars.CarIdxLapCompleted[c.i] = c.laps;
       vars.CarIdxEstTime[c.i] = c.timeInto > 0 ? c.timeInto : 0;
       vars.CarIdxPosition[c.i] = c.place;
       vars.CarIdxClassPosition[c.i] = c.classPos;
-      vars.CarIdxF2Time[c.i] = c.behindLeader > 0 ? c.behindLeader : 0;
+      vars.CarIdxF2Time[c.i] = Number.isFinite(c.behindLeader)&&c.behindLeader>=0?c.behindLeader:null;
       vars.CarIdxBestLapTime[c.i] = c.best > 0 ? c.best : -1;
       vars.CarIdxLastLapTime[c.i] = c.last > 0 ? c.last : -1;
       vars.CarIdxOnPitRoad[c.i] = c.inPits;
-      vars.CarIdxTrackSurface[c.i] = away ? -1 : c.inPits ? 2 : 3;
-      vars.CarIdxClass[c.i] = c.klass.id;
+      vars.CarIdxTrackSurface[c.i] = away?-1:c.garage===false&&c.inPits===true?2:c.garage===false&&c.inPits===false?3:null;
+      vars.CarIdxClass[c.i] = c.clsName.trim()?c.klass.id:null;
     }
 
     // --- ваша машина
-    if (me && playerIdx < active) {
-      const to = playerIdx * TEL_SIZE;
+    if (ownTelemetry) {
       const vx = tel.readDoubleLE(to + TE.localVel), vy = tel.readDoubleLE(to + TE.localVel + 8), vz = tel.readDoubleLE(to + TE.localVel + 16);
       const rpm = tel.readDoubleLE(to + TE.rpm), maxRpm = tel.readDoubleLE(to + TE.maxRPM);
       const range = tel.readFloatLE(to + TE.visualSteerRange);
       const steer = tel.readDoubleLE(to + TE.unfSteer);
-      const share = maxRpm > 0 ? rpm / maxRpm : 0;
+      const share = Number.isFinite(maxRpm)&&maxRpm>0&&Number.isFinite(rpm)&&rpm>=0?rpm/maxRpm:null;
       vars.Gear = tel.readInt32LE(to + TE.gear);
       vars.RPM = rpm;
       vars.Speed = Math.hypot(vx, vy, vz);
@@ -281,10 +291,11 @@ class LmuSdk {
       vars.Brake = tel.readDoubleLE(to + TE.unfBrake);
       vars.Clutch = 1 - tel.readDoubleLE(to + TE.unfClutch);                 // iRacing: 1 — сцепление включено (педаль отпущена)
       // руль: у LMU -1…1 слева направо, у iRacing положительный угол — влево; диапазон отдаётся в градусах на весь оборот руля
-      vars.SteeringWheelAngle = range > 0 ? -steer * (range / 2) * Math.PI / 180 : 0;
-      vars.BrakeABSactive = tel.readUInt8(to + TE.absActive) !== 0;
-      vars.EngineWarnings = tel.readUInt8(to + TE.limiterActive) !== 0 ? 0x10 : 0;
-      vars.ShiftIndicatorPct = Math.min(Math.max((share - 0.8) / 0.17, 0), 1);
+      vars.SteeringWheelAngle = Number.isFinite(range)&&range>0&&Number.isFinite(steer)&&Math.abs(steer)<=1 ? -steer*(range/2)*Math.PI/180 : null;
+      vars.BrakeABSactive = bool(tel.readUInt8(to + TE.absActive));
+      const limiter=bool(tel.readUInt8(to + TE.limiterActive));
+      vars.EngineWarnings=limiter==null?null:limiter?0x10:0;
+      vars.ShiftIndicatorPct=share==null?null:Math.min(Math.max((share-.8)/.17,0),1);
       this.checkPlayerTelemetry({ gear: vars.Gear, rpm, speed: vars.Speed, throttle: vars.Throttle, brake: vars.Brake });
       vars.FuelLevel = tel.readDoubleLE(to + TE.fuel);
       vars.WaterTemp = tel.readDoubleLE(to + TE.water);
@@ -296,22 +307,55 @@ class LmuSdk {
       vars.LapLastLapTime = me.last > 0 ? me.last : -1;
       vars.LapDeltaToBestLap = tel.readDoubleLE(to + TE.deltaBest);
       vars.LapDeltaToBestLap_OK = me.best > 0;
-      this.maxRpm = maxRpm;
-    }
+      this.maxRpm = Number.isFinite(maxRpm)&&maxRpm>0?maxRpm:null;
+    } else { this.maxRpm = null; this.diag = null; }
     vars.SessionFlags = this.flags(phase, yellowState, sc, me);
 
     // --- описание сессии в виде iRacing-YAML
-    const sig = `${track}|${sessionNum}|${sc.readFloatLE(SC.startET)}|${cars.map((c) => `${c.name}/${c.vehicle}/${c.clsName}`).join(';')}`;
+    const sig = `${track}|${sessionNum}|${sc.readFloatLE(SC.startET)}|${cars.map((c) => `${c.id}/${c.name}/${c.vehicle}/${c.clsName}`).join(';')}`;
     if (sig !== this.sessionSig) {
       this.sessionSig = sig;
       this.sessionVersion++;
     }
     this.session = this.describe(track, trackLen, sessionNum, endET, cars, byClass, estLap, playerIdx, sc);
-    return { vars, session: this.session, sessionVersion: this.sessionVersion };
+    const elapsed=ownTelemetry?tel.readDoubleLE(to+TE.elapsed):null;
+    return {vars,session:this.session,sessionVersion:this.sessionVersion,
+      sourceTiming:{scoringET:Number.isFinite(et)?et:null,ownET:Number.isFinite(elapsed)?elapsed:null,
+        ownMatched:ownTelemetry,vehicleId:ownTelemetry?me.id:null,inRealtime,garage:me?.garage??null,phase}};
+  }
+
+  // Scoring and telemetry are independent arrays. A vehicle's SDK slot ID, not
+  // its position in either array, identifies it. Keep output indices bounded
+  // even when an SDK slot ID is large or negative; avoid reusing departed cars'
+  // indices until the bounded pool is actually exhausted.
+  assignSlots(cars, key) {
+    if (this.slotKey !== key) { this.slotKey = key; this.slots = new Map(); }
+    const counts = new Map(), needed = new Set();
+    for (const c of cars) counts.set(c.id, 1 + (counts.get(c.id) || 0));
+    for (const c of cars) {
+      c.nativeIdKnown=c.id>=0&&counts.get(c.id)===1;
+      let id = c.nativeIdKnown ? 'id:' + c.id : JSON.stringify([c.id, c.vehicle, c.name]);
+      if (needed.has(id)) id += ':' + c.i; // indistinguishable/corrupt duplicate rows
+      c.key = id; needed.add(id);
+    }
+    const used = new Set(this.slots.values());
+    for (const c of cars) {
+      if (!this.slots.has(c.key)) {
+        let i = 0;
+        while (used.has(i) && i < MAX_CARS) i++;
+        if (i === MAX_CARS) {
+          const stale = [...this.slots.keys()].find((k) => !needed.has(k));
+          if (stale == null) throw new Error('LMU scoring slot capacity exceeded');
+          i = this.slots.get(stale); this.slots.delete(stale);
+        }
+        used.add(i); this.slots.set(c.key, i);
+      }
+      c.i = this.slots.get(c.key);
+    }
   }
 
   describe(track, trackLen, sessionNum, endET, cars, byClass, estLap, playerIdx, sc) {
-    const rpm = this.maxRpm || 8000;
+    const rpm = this.maxRpm;
     // CarClassRelSpeed в iRacing — относительная скорость класса (по нему Standings ставит быстрый класс выше).
     // У LMU такого поля нет: берём по темпу (самый быстрый класс = 100), а пока темпа нет — по старшинству из CLASSES
     const fastest = Math.min(...[...estLap.values()].filter((x) => x > 0));
@@ -341,14 +385,13 @@ class LmuSdk {
       SplitTimeInfo: { Sectors: [] },
       DriverInfo: {
         DriverCarIdx: playerIdx,
-        DriverCarRedLine: String(rpm), DriverCarIdleRPM: '1000',
-        DriverCarSLFirstRPM: String(Math.round(rpm * 0.82)), DriverCarSLShiftRPM: String(Math.round(rpm * 0.93)),
-        DriverCarSLLastRPM: String(Math.round(rpm * 0.97)), DriverCarSLBlinkRPM: String(Math.round(rpm * 0.985)),
+        DriverCarRedLine:rpm!=null?String(rpm):null,
+        DriverCarSLFirstRPM:rpm!=null?String(Math.round(rpm*.82)):null,DriverCarSLShiftRPM:rpm!=null?String(Math.round(rpm*.93)):null,
+        DriverCarSLLastRPM:rpm!=null?String(Math.round(rpm*.97)):null,DriverCarSLBlinkRPM:rpm!=null?String(Math.round(rpm*.985)):null,
         Drivers: cars.map((c) => ({
-          CarIdx: c.i, UserName: c.name, TeamName: c.team, CarNumber: c.number || String(c.i),
-          CarClassID: c.klass.id, CarClassShortName: c.klass.short, CarClassColor: c.klass.color,
+          CarIdx: c.i, NativeVehicleID:c.nativeIdKnown?c.id:null, UserName: c.name, TeamName: c.team, CarNumber: c.number || String(c.i),
+          CarClassID: c.clsName.trim()?c.klass.id:null, CarClassShortName: c.clsName.trim()?c.klass.short:'', CarClassColor: c.klass.color,
           CarClassRelSpeed: relSpeed(c.klass), CarClassEstLapTime: estLap.get(c.klass.id) || 0,
-          IRating: 0, LicString: 'R 0.00',
           CarPath: c.vehicle, CarScreenName: c.vehicle, CarScreenNameShort: c.team,
           CarIsPaceCar: c.pace ? 1 : 0, IsSpectator: 0,
         })),
@@ -378,6 +421,7 @@ class LmuSdk {
   }
 
   flags(phase, yellowState, sc, me) {
+    if(!Number.isInteger(phase)||phase<0||phase>9)return null;
     const now = Date.now();
     if (phase !== this.phase.last) { if (phase === 5 && this.phase.last >= 0) this.phase.greenSince = now; this.phase.last = phase; }
     let bits = 0;
@@ -400,7 +444,7 @@ class LmuSdk {
 }
 
 function telemetryTime(tel, idx, active) {
-  if (!(idx < active)) return 0;
+  if (!Number.isInteger(idx) || idx < 0 || idx >= active || (idx + 1) * TEL_SIZE > tel.length) return 0;
   return tel.readDoubleLE(idx * TEL_SIZE + TE.elapsed);
 }
 

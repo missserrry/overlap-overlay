@@ -39,11 +39,13 @@ function search(a, v) {
 
 // значение ряда arr круга lap на дистанции d
 function atDist(lap, arr, d, step) {
+  if (!arr?.length || d < lap.dist[0] || d > lap.dist[lap.n - 1]) return NaN;
   const i = search(lap.dist, d), j = Math.min(lap.n - 1, i + 1);
-  if (step) return arr[i];
+  if (step) return Number.isFinite(arr[i]) ? arr[i] : NaN;
   const d0 = lap.dist[i], d1 = lap.dist[j];
   const f = d1 > d0 ? Math.min(1, Math.max(0, (d - d0) / (d1 - d0))) : 0;
-  return arr[i] + (arr[j] - arr[i]) * f;
+  if (f === 0) return Number.isFinite(arr[i]) ? arr[i] : NaN;
+  return Number.isFinite(arr[i]) && Number.isFinite(arr[j]) ? arr[i] + (arr[j] - arr[i]) * f : NaN;
 }
 
 export class Charts {
@@ -78,7 +80,7 @@ export class Charts {
     this.sectors = sectors || [];
     // дельта в каждой точке круга А: на сколько позже (+) или раньше (−) эталона А проезжает эту дистанцию
     this.delta = null;
-    if (a && b) {
+    if (a && b && a.lap?.complete && b.lap?.complete) {
       this.delta = new Float32Array(a.n);
       for (let i = 0; i < a.n; i++) this.delta[i] = a.t[i] - atDist(b, b.t, a.dist[i]);
     }
@@ -143,7 +145,7 @@ export class Charts {
     if (c.id === 'delta') {
       if (!this.delta) return [-1, 1];
       let m = 0.05;
-      for (let i = 0; i < this.a.n; i++) if (this.a.dist[i] >= this.view[0] && this.a.dist[i] <= this.view[1]) m = Math.max(m, Math.abs(this.delta[i]));
+      for (let i = 0; i < this.a.n; i++) if (this.a.dist[i] >= this.view[0] && this.a.dist[i] <= this.view[1] && Number.isFinite(this.delta[i])) m = Math.max(m, Math.abs(this.delta[i]));
       return [-m * 1.15, m * 1.15];
     }
     if (c.max != null) return [c.min, c.max];
@@ -151,8 +153,9 @@ export class Charts {
     for (const lap of [this.a, this.b]) {
       if (!lap) continue;
       const arr = lap[c.key];
-      for (let i = 0; i < lap.n; i++) { const v = arr[i] * c.k; if (v < lo) lo = v; if (v > hi) hi = v; }
+      for (let i = 0; i < lap.n; i++) { const raw = arr?.[i]; if (!Number.isFinite(raw)) continue; const v = raw * c.k; if (v < lo) lo = v; if (v > hi) hi = v; }
     }
+    if (!Number.isFinite(lo) || !Number.isFinite(hi)) return c.sym ? [-1, 1] : [c.min ?? 0, (c.min ?? 0) + 1];
     if (c.sym) { const m = Math.max(Math.abs(lo), Math.abs(hi), 1); return [-m * 1.08, m * 1.08]; }
     if (c.step) return [c.min ?? lo, Math.max(hi, 1)];
     return [c.min ?? lo, hi + (hi - (c.min ?? lo)) * 0.06];
@@ -239,19 +242,25 @@ export class Charts {
 
   // линия ряда; для дельты (fill0 — уровень нуля) — заливка: красное — проигрыш, зелёное — выигрыш
   series(g, lap, arr, k, yOf, step, color, fill0) {
+    if (!arr?.length) return;
     const [d0, d1] = this.view;
     let i0 = Math.max(0, search(lap.dist, d0) - 1);
     const i1 = Math.min(lap.n - 1, search(lap.dist, d1) + 1);
-    const pts = [];
-    let lastX = -1;
+    const segments = [];
+    let pts = [], lastX = -Infinity;
     for (let i = i0; i <= i1; i++) {
+      if (!Number.isFinite(arr[i])) { if (pts.length >= 2) segments.push(pts); pts = []; lastX = -Infinity; continue; }
       const x = this.xOf(lap.dist[i]);
       // на мелком масштабе отсчётов больше, чем пикселей: соседние в одном пикселе не дублируем (кроме ступенек)
       if (!step && Math.abs(x - lastX) < 0.35 && i !== i1) continue;
       lastX = x;
       pts.push([x, yOf(arr[i] * k)]);
     }
-    if (pts.length < 2) return;
+    if (pts.length >= 2) segments.push(pts);
+    for (const pts of segments) this.drawSegment(g, pts, step, color, fill0);
+  }
+
+  drawSegment(g, pts, step, color, fill0) {
     if (fill0 != null) {
       for (const [clr, above] of [[COL.loss, true], [COL.gain, false]]) {
         g.save();
@@ -332,13 +341,13 @@ export class Charts {
         if (!this.delta) continue;
         const v = atDist(this.a, this.delta, at);
         g.fillStyle = v > 0.0005 ? COL.loss : v < -0.0005 ? COL.gain : COL.text;
-        g.fillText(c.fmt(v), x, y);
+        g.fillText(Number.isFinite(v) ? c.fmt(v) : '—', x, y);
         continue;
       }
       for (const [key, lap] of [['a', this.a], ['b', this.b]]) {
         if (!lap) continue;
         const v = atDist(lap, lap[c.key], at, c.step) * c.k;
-        const s = c.fmt(c.step ? Math.round(v) : v);
+        const s = Number.isFinite(v) ? c.fmt(c.step ? Math.round(v) : v) : '—';
         g.fillStyle = COL[key]; g.fillText(s, x, y); x += g.measureText(s).width + 12;
       }
     }

@@ -1,6 +1,8 @@
-import { connect, setupPage, createFitter, esc, fmtIrating, fmtClock, fmtDuration, onColumnsChange, onSizesChange, onDecimalsChange, onLicModeChange, getSplit, deliverSplit, onSplit, onStandingsChange } from '/common/overlay.js';
-import { DEFS, buildLevels, cellHtml, currentColumns, headOf, secView, onColumns, rowScale, setColumns, setSizes, setDecimals, setLicMode, sizeOf, sizesKey } from '/common/columns.js';
+import { getDesign, onDesignChange, connect, setupPage, createFitter, esc, fmtIrating, fmtClock, fmtDuration, onColumnsChange, onSizesChange, onDecimalsChange, onLicModeChange, getSplit, deliverSplit, onSplit, onStandingsChange } from '/common/overlay.js';
+import { ledgerRow, readableLevel, projectionNotice, inlineNativeStatus, sideLaneWidths } from '/common/hud-presentation.js';
+import { DEFS, buildLevels, cellHtml, currentColumns, headOf, secView, resetSecView, onColumns, rowScale, setColumns, setSizes, setDecimals, setLicMode, sizeOf, sizesKey } from '/common/columns.js';
 import { fitBar, initHf, renderBar } from '/common/hf.js';
+import {tableReceiver} from '/common/table-freshness.js';
 
 setupPage();
 const $ = (id) => document.getElementById(id);
@@ -20,8 +22,9 @@ let windowCfg = { min: 3, max: null };
 onStandingsChange((cfg) => { windowCfg = { min: 3, max: null, ...cfg }; if (model?.classes?.length) { fitter.invalidate(); fitter.fit(); } });
 const hf = initHf('standings', () => { if (model?.classes?.length) { fitter.invalidate(); fitter.fit(); } });
 const fitter = createFitter({
-  root: wrap, levels, render, minRows: 3,
-  key: () => (model ? `${model.multiClass}|${model.kind}|${sizesKey()}` : ''),
+  root: wrap, levels, render, chooseLevel: args => getDesign()==='redesign' ? readableLevel(args,{floor:args.levels[0].cols.length>7?.80:.62}) : 0, minRows: 8, // около 6 машин + заголовки классов
+  ready: () => !!model?.classes?.length,
+  key: () => (model ? `${model.classes.map((c) => `${c.id}:${c.rows.length}:${c.isMine}`).join(',')}|${model.kind}|${sizesKey()}` : ''),
   after: () => { distribute(); fitBar($('hdr')); fitBar($('foot')); },
 });
 onColumns(() => { rebuildLevels(); fitter.invalidate(); if (model?.classes?.length) fitter.fit(); });
@@ -30,42 +33,73 @@ onSizesChange((s) => { if (setSizes(s)) { fitter.invalidate(); if (model?.classe
 onLicModeChange((m) => { if (setLicMode(m)) { fitter.invalidate(); if (model?.classes?.length) fitter.fit(); } });
 onDecimalsChange((d) => { if (setDecimals(d)) { fitter.invalidate(); if (model?.classes?.length) fitter.fit(); } }); // после onColumns: колонки из адреса приходят сразу
 
-connect('standings', (msg) => {
-  model = msg.data;
-  if (!model || !model.classes?.length) { wrap.classList.add('hidden'); return; }
-  wrap.classList.remove('hidden');
-  fitter.fit();
+const receiver=tableReceiver(next=>{
+  const changed=!!model?.stale!==!!next?.stale;
+  model=next;const stale=$('stale');if(stale)stale.hidden=!model?.stale;
+  if(!model||model.stale)resetSecView();
+  if(!model||!model.classes?.length){wrap.classList.add('hidden');$('left').innerHTML='';$('right').innerHTML='';renderBar($('hdr'),hf.ids('header'),null);renderBar($('foot'),hf.ids('footer'),null);return;}
+  wrap.classList.remove('hidden');if(changed)fitter.invalidate();fitter.fit();
 });
+onDesignChange(() => { distSig='';natural=null;fitter.invalidate(); if(model?.classes?.length) fitter.fit(); });
+connect('standings',receiver.push);setInterval(()=>receiver.expire(),100);
 
+let laneModel=null,laneKey='',laneWidths=null;
 function render(level, budget) {
   const m = model;
+  if (!m?.classes?.length) return;
+  const redesign=getDesign()==='redesign';
+  projectionNotice(wrap,levels,level,redesign);
   rowScale(level.cols);
-  renderBar($('hdr'), hf.ids('header'), m.info);
-  renderBar($('foot'), hf.ids('footer'), m.info);
+  renderBar($('hdr'),hf.ids('header'),m.info);
+  renderBar($('foot'),hf.ids('footer'),m.info);
   const mainIds = level.cols.filter((id) => DEFS[id].zone === 'main' && id !== 'delta');
+  if (windowCfg.statusBadges !== false) {
+    let at = mainIds.indexOf('lic');
+    if (at < 0) at = mainIds.indexOf('ir');
+    if (at < 0) at = Math.max(mainIds.indexOf('name') + 1, 0);
+    mainIds.splice(at, 0, 'status');
+  }
   const sideIds = level.cols.filter((id) => DEFS[id].zone === 'side');
   $('rightPanel').classList.toggle('hidden', !sideIds.length);
   $('spacer').classList.toggle('hidden', !sideIds.length);
   const sec = secView(m.secInfo);
-  $('cols').innerHTML = sideIds.map((id) => `<span class="c-h${id === sideIds[0] ? ' first' : ''}" style="--w:${(DEFS[id].w * sizeOf(id)).toFixed(2)}em">${headOf(id, sec)}</span>`).join('');
-  const ctx = { overlay: 'standings', showDelta: level.cols.includes('delta') && m.kind === 'race', sec };
+  const ctx = { overlay: 'standings', statusBadges: windowCfg.statusBadges !== false, showDelta: level.cols.includes('delta') && m.kind === 'race', sec };
+  let sideCell=(id,r)=>cellHtml(id,r,ctx), measured=null;
+  if(redesign){
+    const sig=sideIds.join(',')+'|'+sizesKey()+'|'+sideIds.map(id=>headOf(id,sec)).join(',');
+    if(laneModel!==m||laneKey!==sig){
+      laneWidths=sideLaneWidths(sideIds,m.classes.flatMap(c=>c.rows),{defs:DEFS,head:id=>headOf(id,sec),cell:(id,r)=>cellHtml(id,r,ctx)});
+      laneModel=m;laneKey=sig;
+    }
+    measured=laneWidths;
+    sideCell=(id,r)=>cellHtml(id,r,ctx).replace(/--w:[0-9.]+em/,'--w:'+measured[id].toFixed(3)+'em');
+  }
+  $('cols').innerHTML=sideIds.map(id=>'<span class="c-h'+(id===sideIds[0]?' first':'')+'"'+(redesign?' data-id="'+id+'"':'')+' style="--w:'+((measured?measured[id]:DEFS[id].w)*sizeOf(id)).toFixed(redesign?3:2)+'em">'+headOf(id,sec)+'</span>').join('');
   let left = '', right = '';
   for (const c of sliceClasses(m, budget)) {
     if (m.multiClass) {
-      left += `<div class="class-head" style="--cls:${esc(c.color)}"><span class="cname">${esc(c.name)}</span><span>SOF ${fmtIrating(c.sof)}</span><span>${c.drivers} cars</span></div>`;
+      left += `<div class="class-head" style="--cls:${esc(c.color)}"><span class="cname">${esc(c.name)}</span><span>SOF ${c.sofEstimated&&Number.isFinite(c.sof)?'≈':''}${fmtIrating(c.sof)}</span><span>${c.drivers} cars</span></div>`;
       right += `<div class="class-head-r"></div>`;
     }
     let i = 0;
     for (const r of c.rows) {
-      if (r.separator) { left += '<div class="sep"></div>'; right += '<div class="sep"></div>'; continue; }
+      if (r.separator) { left += `<div class="sep" title="Пропущено позиций: ${r.hidden}"><span>… ${r.hidden}</span></div>`; right += '<div class="sep"></div>'; continue; }
       const cls = ['row'];
-      if (r.isPlayer) cls.push('player');
+      if (r.isFocused ?? r.isPlayer) cls.push('player');
       if (r.onPitRoad) cls.push('pit');
-      if (!r.inWorld) cls.push('out');
+      if (!m.stale&&r.inWorld===false) cls.push('out');
       // чередование фона внутри класса считаем сами: в левой и правой колонке оно должно совпадать
-      const bg = r.isPlayer ? '' : (i++ % 2 ? ' style="background:var(--bg-row-alt)"' : ' style="background:none"');
-      left += `<div class="${cls.join(' ')}"${bg}>${mainIds.map((id) => cellHtml(id, r, ctx)).join('')}</div>`;
-      right += `<div class="${cls.join(' ')}"${bg}>${sideIds.map((id) => cellHtml(id, r, ctx)).join('')}</div>`;
+      const bg = (r.isFocused ?? r.isPlayer) ? '' : (i++ % 2 ? ' style="background:var(--bg-row-alt)"' : ' style="background:none"');
+      if(redesign){
+        const get=id=>mainIds.includes(id)?cellHtml(id,r,ctx):'';
+        const meta=mainIds.filter(id=>!['pos','name','status'].includes(id)).map(id=>cellHtml(id,r,ctx)).join('');
+        const status=inlineNativeStatus(get('status'));
+        const pit=r.onPitRoad&&!sideIds.includes('pit')?cellHtml('pit',r,ctx):'';
+        left += ledgerRow(cls,get('pos'),get('name'),meta,status+pit,'',bg);
+      }else{
+        left += '<div class="'+cls.join(' ')+'"'+bg+'>'+mainIds.map(id=>cellHtml(id,r,ctx)).join('')+'</div>';
+      }
+      right += '<div class="'+cls.join(' ')+'"'+bg+'>'+sideIds.map(id=>sideCell(id,r)).join('')+'</div>';
     }
   }
   $('left').innerHTML = left;
@@ -74,19 +108,29 @@ function render(level, budget) {
 
 // Сколько строк каждому классу при бюджете budget:
 //   свой класс — лидеры + окно вокруг вас; другие классы — топ-3, при нехватке места топ-2, затем только лидер.
-//   Лидер каждого класса виден всегда.
+//   При крайне малом бюджете приоритет у машины фокуса; лишние классы скрываются.
 function sliceClasses(m, budget) {
-  const classes = m.classes;
+  budget = Math.max(1, Math.floor(budget));
+  const classes = m.classes.filter((c) => c.rows.length);
+  if (!classes.length) return [];
   const head = m.multiClass ? 0.8 : 0; // заголовок класса занимает примерно 0.8 строки
-  const mine = classes.find((c) => c.rows.some((r) => r.isPlayer));
+  const mine = classes.find((c) => c.isMine) || classes.find((c) => c.rows.some((r) => r.isFocused ?? r.isPlayer));
 
   if (!mine) {
     // не в гонке (зритель): делим поровну
-    const per = Math.max(Math.floor((budget - head * classes.length) / classes.length), 1);
-    return classes.map((c) => ({ ...c, rows: c.rows.slice(0, per) }));
+    const visible = classes.slice(0, Math.max(1, Math.floor(budget / (1 + head))));
+    let remaining = Math.max(visible.length, Math.floor(budget - head * visible.length));
+    const counts = visible.map(() => 0);
+    while (remaining > 0) {
+      let added = false;
+      visible.forEach((c, i) => { if (remaining > 0 && counts[i] < c.rows.length) { counts[i]++; remaining--; added = true; } });
+      if (!added) break;
+    }
+    return visible.map((c, i) => ({ ...c, rows: c.rows.slice(0, counts[i]) }));
   }
 
-  const others = classes.filter((c) => c !== mine);
+  // На крошечном бюджете сначала сохраняем машину фокуса, затем лидеров других классов.
+  const others = classes.filter((c) => c !== mine).slice(0, Math.max(0, Math.floor((budget - head - 1) / (head + 1))));
   let k = 3, own = 0;
   for (; k >= 1; k--) {
     const used = others.reduce((s, c) => s + head + Math.min(k, c.rows.length), 0);
@@ -94,12 +138,14 @@ function sliceClasses(m, budget) {
     if (own >= Math.min(5, mine.rows.length) || k === 1) break;
   }
   return classes
-    .map((c) => (c === mine ? { ...c, rows: aroundPlayer(c.rows, Math.max(own, 2)) } : { ...c, rows: c.rows.slice(0, k) }))
+    .map((c) => (c === mine ? { ...c, rows: aroundPlayer(c.rows, Math.max(own, 1)) } : { ...c, rows: others.includes(c) ? c.rows.slice(0, k) : [] }))
     .filter((c) => c.rows.length);
 }
 
 function aroundPlayer(rows, n) {
-  const p = rows.findIndex((r) => r.isPlayer);
+  n = Math.max(0, Math.min(Math.floor(n), rows.length));
+  if (!n) return [];
+  const p = rows.findIndex((r) => r.isFocused ?? r.isPlayer);
   if (p < 0) return rows.slice(0, n);
   const below = Math.min(Math.max(0, Math.floor(windowCfg.min || 0)), n - 1, rows.length - p - 1);
   const maxBelow = windowCfg.max == null ? n - 1 : Math.max(below, Math.floor(windowCfg.max));
@@ -108,12 +154,12 @@ function aroundPlayer(rows, n) {
     return Math.max(0, Math.min(p - (win - 1 - want), rows.length - win, p));
   };
   let start = choose(n);
-  const lead = start > 0 ? (n >= 8 ? 3 : n >= 2 ? 1 : 0) : 0;
+  const lead = start > 0 ? (n >= 8 ? 3 : n > 4 ? 1 : 0) : 0;
   if (!lead || p < lead) return rows.slice(start, Math.min(start + n, p + 1 + maxBelow));
   const win = n - lead;
   start = Math.max(lead, choose(win));
   const out = rows.slice(0, lead);
-  if (start > lead) out.push({ separator: true });
+  if (start > lead) out.push({ separator: true, hidden: start - lead });
   return out.concat(rows.slice(start, Math.min(start + win, p + 1 + maxBelow)));
 }
 
@@ -132,7 +178,7 @@ let distSig = '', natural = null;
 function distribute() {
   if (rightPanel.classList.contains('hidden')) { rightPanel.style.removeProperty('--sx'); placeHandle(); return; }
   const sideCount = rightPanel.querySelectorAll('#cols .c-h').length;
-  const sig = `${sizesKey()}|${[...rightPanel.querySelectorAll('#cols .c-h')].map((x) => x.textContent).join()}|${model?.multiClass}|${getComputedStyle(document.documentElement).fontSize}|${leftPanel.querySelector('.row')?.children.length}`;
+  const sig = `${sizesKey()}|${[...rightPanel.querySelectorAll('#cols .c-h')].map((x) => x.textContent+(getDesign()==='redesign'?x.style.getPropertyValue('--w'):'' )).join()}|${model?.multiClass}|${getComputedStyle(document.documentElement).fontSize}|${leftPanel.querySelector('.row')?.children.length}`;
   if (sig !== distSig || !natural) {
     // естественные ширины панелей: как при замере (имя минимальной ширины, ничего не растянуто)
     rightPanel.style.setProperty('--sx', '0px');

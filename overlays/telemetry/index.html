@@ -32,7 +32,7 @@
         <div class="sess-view" id="sessView">
           <div class="dropcard">
             <span class="dc-ico"><i class="ico" style="--i:url(/vendor/icons/file-down.svg)"></i></span>
-            <div class="dc-t"><b>Перетащите эталон</b><span>файл или архив сетапера: .ibt, .zip, .7z, .rar</span></div>
+            <div class="dc-t"><b>Перетащите эталон</b><span>файл или архив: .ibt, .duckdb, .ld, .zip, .7z, .rar</span></div>
             <button class="dc-btn" id="addBtn">Выбрать</button>
           </div>
           <div class="lib-tools">
@@ -56,12 +56,12 @@
     </aside>
 
     <div class="work" id="work">
-      <div class="ws" id="ws"></div>
+      <div class="ws" id="ws"></div><div class="tlm-state" id="loadState" role="status" hidden></div>
 
       <div class="empty" id="empty">
         <i class="ico big" style="--i:url(/vendor/icons/chart-spline.svg)"></i>
-        <h2>Выберите сессию слева</h2>
-        <p>Откроется её лучший круг. Сравнить можно со своим лучшим, средним или худшим кругом,<br>
+        <h2 id="emptyHead">Выберите сессию слева</h2>
+        <p id="emptyNote">Откроется её лучший круг. Сравнить можно со своим лучшим, средним или худшим кругом,<br>
           с другой сессией на этой трассе или с эталоном: перетащите его файл или архив в окно.</p>
       </div>
 
@@ -75,7 +75,7 @@
           <button class="ibtn" id="toEnd" title="В конец круга (End)"><i class="ico" style="--i:url(/vendor/icons/skip-forward.svg)"></i></button>
         </div>
         <span class="clock" id="clock">0:00.000</span>
-        <div class="timeline" id="timeline"><div class="tl-sectors" id="tlSectors"></div><div class="tl-fill" id="tlFill"></div><div class="tl-head" id="tlHead"></div></div>
+        <div class="timeline" id="timeline" role="slider" tabindex="0" aria-label="Позиция проигрывания круга" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="Круг не выбран" aria-disabled="true"><div class="tl-sectors" id="tlSectors"></div><div class="tl-fill" id="tlFill"></div><div class="tl-head" id="tlHead"></div></div>
         <span class="clock total" id="total"></span>
         <div class="grp speed">
           <button class="ibtn" id="slower" title="Медленнее (−)"><i class="ico" style="--i:url(/vendor/icons/minus.svg)"></i></button>

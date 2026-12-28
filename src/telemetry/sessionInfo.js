@@ -11,12 +11,32 @@ const STRING_KEYS = [
 ];
 const KEY_RE = new RegExp(`^(\\s*(?:- )?)(${STRING_KEYS.join('|')}): (.*)$`, 'gm');
 
+// Decode the iRacing session string once for both live and IBT. 2027 S1 emits
+// proper UTF-8 YAML by default; legacy sessions/files can still use byte strings.
+// Reject malformed UTF-8 before falling back, rather than producing replacement
+// characters in a legacy Latin/Windows name. Stop at the SDK NUL terminator.
+function decodeSessionBytes(bytes) {
+  const b = Buffer.from(bytes);
+  const end = b.indexOf(0);
+  const raw = end < 0 ? b : b.subarray(0, end);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(raw); }
+  catch { return new TextDecoder('windows-1252').decode(raw); }
+}
+
 function sanitize(raw) {
   return raw.replace(KEY_RE, (_, indent, key, value) => {
     let v = value.trim();
-    // iRacing сам берёт номера машин в двойные кавычки (CarNumber: "12") — это кавычки YAML, а не часть номера
-    const quoted = v.match(/^"(.*)"$/);
-    if (quoted) v = quoted[1];
+    // In current SDK versions quoted values are already valid YAML. Respect
+    // escaping and quotes instead of converting them into literal backslashes.
+    if (v.startsWith('"') || v.startsWith("'")) {
+      try {
+        const parsed = yaml.load('v: ' + v, { json: true });
+        if (typeof parsed?.v === 'string') return `${indent}${key}: ${v}`;
+      } catch { /* malformed legacy quoted value: quote it as a literal */ }
+      if (v.length > 1 && v.endsWith(v[0])) v = v.slice(1, -1);
+    }
+    // Older YAML contains unquoted names/teams and leading zero car numbers.
+    // Preserve those fields as strings even if YAML would infer a number.
     v = v.replace(/'/g, "''");
     return `${indent}${key}: '${v}'`;
   });
@@ -32,4 +52,4 @@ function parseSessionInfo(raw) {
   }
 }
 
-module.exports = { parseSessionInfo, sanitize };
+module.exports = { parseSessionInfo, sanitize, decodeSessionBytes };

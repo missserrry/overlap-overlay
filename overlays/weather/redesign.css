@@ -1,0 +1,67 @@
+/* Approved weather presentation; scoped, no model logic. */
+:where(html[data-design="redesign"]) .wx{background:var(--bg);color:var(--text);border-radius:.20em;box-shadow:inset 0 0 0 1px var(--border);text-shadow:none;font-variant-numeric:tabular-nums;min-width:0}
+:where(html[data-design="redesign"]) .wx{clip-path:polygon(0 0,calc(100% - .42em) 0,100% .42em,100% 100%,0 100%)}
+:where(html[data-design="redesign"]) .wx .label{font-weight:600;letter-spacing:.025em;color:var(--text-dim);text-transform:uppercase}
+:where(html[data-design="redesign"]) .wx .big{font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:0}
+:where(html[data-design="redesign"]) .wx{box-sizing:border-box;padding:.25em .42em;gap:0;display:flex;flex-direction:column;align-items:stretch}
+:where(html[data-design="redesign"]) .wx .card{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:.22em .5em;align-items:center;padding:.55em .28em;background:none;border:0;border-bottom:1px solid var(--border);border-radius:0;min-width:0}
+:where(html[data-design="redesign"]) .wx .card:last-of-type{border-bottom:0}
+:where(html[data-design="redesign"]) .wx .card.nodata,:where(html[data-design="redesign"]) .wx .card[hidden]{display:none}
+:where(html[data-design="redesign"]) .wx .label{font-size:.77em;line-height:1.12;letter-spacing:.015em;margin:0;white-space:normal;overflow-wrap:normal}
+:where(html[data-design="redesign"]) .wx .line{display:flex;align-items:center;justify-content:flex-end;gap:.32em;min-width:0}
+:where(html[data-design="redesign"]) .wx .line .ico{width:1.3em;height:1.3em;flex:none}
+:where(html[data-design="redesign"]) .wx .big{font-size:clamp(16px,11vw,1.9em);font-weight:700;line-height:1.02;white-space:nowrap;flex:none}
+:where(html[data-design="redesign"]) .wx .big small{font-size:.58em;margin-left:.11em;color:var(--text-dim);white-space:nowrap;font-weight:600}
+:where(html[data-design="redesign"]) .wx .wx-wetness{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:'label value' 'bar bar';gap:.32em .45em}
+:where(html[data-design="redesign"]) .wx .wx-wetness .label{grid-area:label}
+:where(html[data-design="redesign"]) .wx .wx-wetness .wet{grid-area:bar;gap:.3em}
+:where(html[data-design="redesign"]) .wx .wx-wetness .wet-name{grid-area:value;margin:0;text-align:right;font-size:.94em;line-height:1.12;font-weight:700;white-space:normal}
+:where(html[data-design="redesign"]) .wx .wet .ico{width:.9em;height:.9em}
+:where(html[data-design="redesign"]) .wx .wet .bar2{height:.34em;border-radius:1px}
+:where(html[data-design="redesign"]) .wx .wet .bar2 i{background:var(--accent,#35d0e6);border-radius:1px}
+:where(html[data-design="redesign"]) .wx .wx-wind{grid-template-columns:minmax(0,1fr) max-content;grid-template-areas:'label speed' 'compass compass';padding-bottom:.4em}
+:where(html[data-design="redesign"]) .wx .wx-wind .label{grid-area:label}
+:where(html[data-design="redesign"]) .wx .wind-speed{grid-area:speed;justify-content:flex-end;gap:.25em}
+:where(html[data-design="redesign"]) .wx .wind-speed .ico{width:1.15em;height:1.15em}
+:where(html[data-design="redesign"]) .wx .compass{grid-area:compass;position:relative;container-type:inline-size;width:min(100%,10em);height:auto;aspect-ratio:1;margin:.25em auto .15em;min-width:0}
+:where(html[data-design="redesign"]) .wx .compass .ring{border:1px solid var(--border);background:rgba(255,255,255,.025)}
+:where(html[data-design="redesign"]) .wx .compass .ring b{font-size:clamp(8px,8cqw,.82em);line-height:1.0;white-space:nowrap}
+:where(html[data-design="redesign"]) .wx .compass .ring b.n{top:5%}
+:where(html[data-design="redesign"]) .wx .compass .ring b.s{bottom:5%}
+:where(html[data-design="redesign"]) .wx .compass .ring b.e{right:7%}
+:where(html[data-design="redesign"]) .wx .compass .ring b.w{left:7%}
+:where(html[data-design="redesign"]) .wx .compass svg.car{width:30%;height:50%}
+:where(html[data-design="redesign"]) .wx .compass .arrow svg{top:8%;width:23%;height:30%;filter:none}
+:where(html[data-design="redesign"]) .wx .wx-more{border-top:1px solid var(--border);font-size:max(.72em,9px);line-height:1.12;padding:.29em .20em;color:var(--text-dim);font-weight:600;text-align:right;white-space:nowrap}
+:where(html[data-design="redesign"]) .wx .wx-more[hidden]{display:none}
+@media(max-width:180px){
+:where(html[data-design="redesign"]) .wx{padding:.25em .28em}
+:where(html[data-design="redesign"]) .wx .card{padding:.40em .18em;gap:.20em}
+:where(html[data-design="redesign"]) .wx .line .ico,:where(html[data-design="redesign"]) .wx .wind-speed .ico{display:none}
+:where(html[data-design="redesign"]) .wx .label{font-size:max(.71em,9px)}
+:where(html[data-design="redesign"]) .wx .big{font-size:clamp(16px,11vw,1.85em)}
+:where(html[data-design="redesign"]) .wx .wx-wetness .wet-name{font-size:max(.82em,10px)}
+:where(html[data-design="redesign"]) .wx .compass{width:min(100%,9.4em)}
+}
+@media(prefers-reduced-motion:reduce){
+:where(html[data-design="redesign"]) .wx .wet .bar2 i,:where(html[data-design="redesign"]) .wx .compass .ring,:where(html[data-design="redesign"]) .wx .compass .arrow{transition:none!important}
+}
+@media(max-width:130px){
+:where(html[data-design="redesign"]) .wx .card:not(.wx-wetness):not(.wx-wind){grid-template-columns:minmax(0,1fr);gap:.12em}
+:where(html[data-design="redesign"]) .wx .card:not(.wx-wetness):not(.wx-wind) .line{justify-content:flex-start}
+:where(html[data-design="redesign"]) .wx .wx-wetness{grid-template-columns:minmax(0,1fr);grid-template-areas:'label' 'value' 'bar'}
+:where(html[data-design="redesign"]) .wx .wx-wetness .wet-name{text-align:left}
+}
+@media(max-width:180px){
+:where(html[data-design="redesign"]) .wx:has(.wx-fog,.wx-humidity,.wx-airTemp) .compass{width:min(100%,7.0em)}
+}
+@media(max-height:340px){
+:where(html[data-design="redesign"]) .wx .compass{width:min(100%,7.8em)}
+}
+:where(html[data-design="redesign"]) .wx.size-limited{height:100vh;min-height:0;justify-content:center;align-items:center;padding:0}
+:where(html[data-design="redesign"]) .wx.size-limited .card{display:none}
+:where(html[data-design="redesign"]) .wx.size-limited .wx-more{border:0;font-size:max(9px,.8em);padding:0;text-align:center;white-space:nowrap}
+:where(html[data-design="redesign"]) .wx.size-limited .wx-more[hidden]{display:none}
+:where(html[data-design="redesign"]) .wx .wx-wetness .wet-permission{grid-column:1/-1;font-size:.73em;line-height:1.12;color:var(--text-dim);white-space:normal;text-align:right}
+:where(html[data-design="redesign"]) .wx .wx-wetness .wet-permission[hidden]{display:none}
+:where(html[data-design="redesign"]) .wx .arrow[hidden]{display:none}

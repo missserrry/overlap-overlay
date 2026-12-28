@@ -12,3 +12,7 @@ html, body { height: 100%; }
 .tr .seg.warn .arr, .tr .seg.warn .t { color: var(--rj-danger, #ff3b30); }
 .tr.threat { animation: trPulse 0.7s ease-in-out infinite alternate; }
 @keyframes trPulse { from { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rj-danger, #ff3b30) 50%, transparent); } to { box-shadow: inset 0 0 0 2px var(--rj-danger, #ff3b30), inset 0 0 1em color-mix(in srgb, var(--rj-danger, #ff3b30) 60%, transparent); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .tr.threat { animation: none; box-shadow: inset 0 0 0 2px var(--rj-danger, #ff3b30); }
+}

@@ -12,6 +12,7 @@ const P = require('./palette');
 const { hideFromAltTab } = require('./winstyle');
 const updater = require('./updater');
 const { LayoutState } = require('./state');
+const { radarOptions } = require('./layouts');
 const snapper = require('./snapper');
 const { execFile } = require('child_process');
 const { TradingPaints, DEFAULT_SETTINGS: DEFAULT_LIVERY_SETTINGS } = require('../liveries/tradingPaints');
@@ -26,6 +27,12 @@ let liveries;
 // Благодаря этому обновление поверх старой версии сохраняет раскладки, позиции окон и всё, что настроил пользователь.
 // OVERLAP_USER_DATA — отдельная папка данных для проверки версии из проекта рядом с установленной (иначе второй экземпляр не запустится)
 app.setPath('userData', process.env.OVERLAP_USER_DATA || path.join(app.getPath('appData'), 'svoy-overlay'));
+// An explicit isolated test/workspace must not read or write the real Documents folder.
+if (process.env.OVERLAP_DOCUMENTS !== undefined) {
+  const dir = process.env.OVERLAP_DOCUMENTS;
+  if (!process.env.OVERLAP_USER_DATA || !path.isAbsolute(dir) || !require('fs').statSync(dir).isDirectory()) throw new Error('OVERLAP_DOCUMENTS requires an isolated userData and an existing absolute directory');
+  app.setPath('documents', dir);
+}
 
 // Логи пишем с самого старта, чтобы не потерять ошибки запуска
 logger.init(app.getPath('userData'));
@@ -70,7 +77,7 @@ app.whenReady().then(async () => {
   logger.setVerbose(cfg.verboseLog);
   console.log(`Overlap ${app.getVersion()} запущен (Electron ${process.versions.electron}, ${process.platform} ${process.arch})`);
   try {
-    server = await startServer({ port: cfg.port, demo: cfg.demo, game: () => cfg.game, debug: logger.debug, log: (m) => logger.write('INFO', m), srStateFile: path.join(app.getPath('userData'), 'safety-rating.json'), srLearnedFile: path.join(app.getPath('userData'), 'sr-corners-learned.json'), fuelStateFile: path.join(app.getPath('userData'), 'fuel-history.json') });
+    server = await startServer({ port: cfg.port, demo: cfg.demo, game: () => cfg.game, freezePitProgress: () => cfg.freezePitProgress === true, debug: logger.debug, log: (m) => logger.write('INFO', m), fuelStateFile: path.join(app.getPath('userData'), 'fuel-history.json') });
   } catch (e) {
     console.error('Не удалось запустить сервер:', e);
     if (e && e.code === 'EADDRINUSE') {
@@ -174,11 +181,13 @@ function addResult(out) {
 }
 
 async function installSetups(paths) {
+  if (setupsPending.size) { setupsLast = setupsLast || emptyLast(); setupsLast.problems.push("Сначала укажите машины или пропустите ожидающие сетапы, затем начните новую загрузку."); return; }
   setupsBusy = true; sendPanelState();
   try {
     const a = await setupsInstaller.analyze(paths, { iracingDir: iracingDocs() });
-    setupsLast = setupsLast || emptyLast();
-    setupsLast.problems.push(...a.problems);
+    if (!a.groups.length) { setupsLast = setupsLast || emptyLast(); setupsLast.problems.push(...a.problems); return; }
+    // Undo belongs to one accepted import batch, never to older imports.
+    setupsLast = emptyLast(a.problems);
     setupsCars = a.cars;
     for (const p of a.problems) console.warn(`[setups] ${p}`);
     for (const g of a.groups) {
@@ -215,18 +224,18 @@ function runSetupsAction(a) {
   } else if (a.type === 'setups.skip') {
     const g = setupsPending.get(a.id);
     if (g) { setupsPending.delete(a.id); setupsLast?.problems.push(`«${g.archive}»: пропущен по вашему решению`); console.log(`[setups] ${g.archive}: пропущен пользователем`); }
-  } else if (a.type === 'setups.undo' && setupsLast?.created?.length) {
-    const n = setupsInstaller.undo(setupsLast.created);
-    console.log(`[setups] загрузка отменена, удалено файлов: ${n}`);
-    setupsLast = emptyLast([`Загрузка отменена, удалено файлов: ${n}`]);
+  } else if (a.type === 'setups.undo' && !setupsPending.size && setupsLast?.created?.length) {
+    const r = setupsInstaller.undo(setupsLast.created, {iracingDir:iracingDocs()});
+    console.log(`[setups] undo: removed ${r.removed}, kept ${r.kept}, failed ${r.failed}`);
+    setupsLast=emptyLast(["Загрузка отменена: удалено "+r.removed+", сохранено изменённых или непроверенных: "+r.kept+", ошибок: "+r.failed]);
   } else if (a.type === 'setups.openFolder') shell.openPath(path.join(iracingDocs(), 'setups'));
   sendPanelState();
 }
 
 function setupsView() {
   return {
-    dir: iracingDocs(), last: setupsLast, canUndo: !!setupsLast?.created?.length, busy: setupsBusy, cars: setupsCars,
-    pending: [...setupsPending.values()].map((g) => ({ id: g.id, archive: g.archive, count: g.setupsCount, how: g.how, guess: g.guess, candidates: g.candidates })),
+    dir: iracingDocs(), last: setupsLast ? {...setupsLast,created:undefined,createdCount:setupsLast.created.length} : null, canUndo: !setupsBusy && !setupsPending.size && !!setupsLast?.created?.length, busy: setupsBusy, cars: setupsCars,
+    pending: [...setupsPending.values()].map((g) => ({ id: g.id, archive: g.archive, count: g.setupsCount, how: g.how, guess: g.guess, candidates: g.candidates, note: g.note })),
   };
 }
 
@@ -354,7 +363,7 @@ function createOverlayWindow(o) {
   win.bornAt = born;
   logger.write('INFO', `оверлей ${o.type}: окно создано ${o.width}×${o.height} в (${o.x}, ${o.y})`);
   win.setAlwaysOnTop(true, 'screen-saver');
-  win.loadURL(`http://127.0.0.1:${server.port}/${o.type}/`);
+  win.loadURL(`http://127.0.0.1:${server.port}/${o.type}/?design=${cfg.widgetDesign}`);
   win.webContents.on('did-finish-load', () => {
     win.ready = true;
     logger.write('INFO', `оверлей ${o.type}: страница загружена за ${Date.now() - born} мс`);
@@ -390,7 +399,7 @@ function applyOverlay(win, o, editing, force = false) {
   win.setFocusable(editing);
   if (!win.ready) return;
   win.webContents.setZoomFactor(1); // масштаб теперь задаётся размером окна
-  win.webContents.send('overlay-settings', { editing, bgOpacity: o.bgOpacity ?? 0.8, name: o.name, columns: o.columns, header: o.header, footer: o.footer, cards: o.cards, dash: o.type === 'dash' ? { ...o.dash, 'bars.out': pedalsOut } : o.dash, pedals: o.pedals, abs: o.abs, sectors: o.sectors, laps: o.laps, rejoin: o.rejoin, fuel: o.fuel, pitlimit: o.pitlimit, sr: o.sr, forecast: o.forecast, radarbars: o.radarbars, sizes: o.sizes || {}, decimals: o.decimals || {}, licMode: o.licMode || 'full', rel: o.rel, standings: o.standings, traffic: o.traffic, flagLayout: o.flagLayout ?? 'big', hideEmpty: !!o.hideEmpty, radar: { range: o.radarRange ?? 15, idle: o.radarIdle ?? 0.35, dist: o.radarDist !== false, cls: !!o.radarClass }, scale: o.autoScale ? null : (o.scale ?? 1), split: o.split ?? null, palette: P.buildVars(cfg.palette, o.type) });
+  win.webContents.send('overlay-settings', { widgetDesign: cfg.widgetDesign, editing, bgOpacity: o.bgOpacity ?? 0.8, name: o.name, columns: o.columns, header: o.header, footer: o.footer, cards: o.cards, dash: o.type === 'dash' ? { ...o.dash, 'bars.out': pedalsOut } : o.dash, pedals: o.pedals, abs: o.abs, sectors: o.sectors, laps: o.laps, rejoin: o.rejoin, fuel: o.fuel, pitlimit: o.pitlimit, forecast: o.forecast, radarbars: o.radarbars, sizes: o.sizes || {}, decimals: o.decimals || {}, licMode: o.licMode || 'full', rel: o.rel, standings: { ...o.standings, statusBadges: o.statusBadges !== false }, traffic: o.traffic, flagLayout: o.flagLayout ?? 'big', hideEmpty: !!o.hideEmpty, radar: radarOptions(o), scale: o.autoScale ? null : (o.scale ?? 1), split: o.split ?? null, palette: P.buildVars(cfg.palette, o.type) });
 }
 
 // Перемещение и растягивание (как в Laki Overlay): двигать — за любое место окна,
@@ -530,7 +539,10 @@ function openPanel() {
     webPreferences: { preload: path.join(__dirname, 'panelPreload.js') },
   });
   logger.attachWindow(panel, 'панель');
-  panel.loadURL(`http://127.0.0.1:${server.port}/panel/`);
+  const panelURL = `http://127.0.0.1:${server.port}/panel/`;
+  panel.webContents.on('will-navigate', (event, url) => { if (!isPanelURL(url)) event.preventDefault(); });
+  panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  panel.loadURL(panelURL);
   panel.once('ready-to-show', () => panel.show());
   panel.on('closed', () => {
     panel = null;
@@ -578,13 +590,7 @@ function overlayReportLines() {
 
 // Диагностика: папка логов, отчёт в буфер обмена или в файл
 function report() {
-  // файл самонастройки SR: какие числа поворотов подобраны и что ждёт проверки
-  const extra = [];
-  try {
-    const learned = require('fs').readFileSync(path.join(app.getPath('userData'), 'sr-corners-learned.json'), 'utf8');
-    extra.push('=== Самонастройка SR (файл) ===', learned.length > 4000 ? `${learned.slice(0, 4000)}…` : learned, '');
-  } catch { /* файла ещё нет */ }
-  return logger.buildReport({ app, screen, cfg: cfg || {}, status: server?.status, overlays: overlayReportLines(), extra });
+  return logger.buildReport({ app, screen, cfg: cfg || {}, status: server?.status, overlays: overlayReportLines() });
 }
 function applyDiagAction(a) {
   if (a.type === 'diag.openFolder') {
@@ -608,8 +614,15 @@ function applyDiagAction(a) {
   sendPanelState();
 }
 
-ipcMain.handle('panel-get-state', () => panelState());
-ipcMain.on('panel-action', (_e, action) => {
+function isPanelURL(url) {
+  try { const u = new URL(url); return u.origin === `http://127.0.0.1:${server?.port}` && (u.pathname === '/panel/' || u.pathname === '/panel/index.html'); } catch { return false; }
+}
+function panelSender(event) {
+  return !!panel && !panel.isDestroyed() && event.sender === panel.webContents && event.senderFrame === panel.webContents.mainFrame && isPanelURL(event.senderFrame.url);
+}
+ipcMain.handle('panel-get-state', (e) => { if (!panelSender(e)) throw new Error('Untrusted panel sender'); return panelState(); });
+ipcMain.on('panel-action', (e, action) => {
+  if (!panelSender(e) || !action || typeof action.type !== 'string') return;
   try {
     if (action?.type === 'update.check') updater.check();
     else if (action?.type === 'update.download') updater.download();
@@ -626,7 +639,8 @@ ipcMain.on('panel-action', (_e, action) => {
     console.error('[panel] action failed:', action, e);
   }
 });
-ipcMain.on('panel-open-url', (_e, url) => {
+ipcMain.on('panel-open-url', (e, url) => {
+  if (!panelSender(e) || typeof url !== 'string') return;
   if (/^http:\/\/127\.0\.0\.1:\d+\//.test(url) || String(url).startsWith('https://github.com/missserrry/overlap-overlay/')) shell.openExternal(url);
 });
 

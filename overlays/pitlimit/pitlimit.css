@@ -2,6 +2,7 @@
    Шкала показывает скорость, белая отсечка — лимит боксов. Размер задаёт --scale. */
 html, body { height: 100%; }
 .pl { --c: var(--rj-safe, #2ee34a); position: fixed; left: 0; top: 0; font-size: calc(14px * var(--scale, 1)); font-weight: 700; display: flex; flex-direction: column; gap: 0.55em; padding: 0.8em 1em; box-sizing: border-box; border-radius: 0.9em; background: var(--bg); font-variant-numeric: tabular-nums; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 50%, transparent), inset 0 0 1.8em color-mix(in srgb, var(--c) 30%, transparent); transition: box-shadow 200ms; }
+.pl.unknown { --c: var(--text-dim, #b8bdc7); }
 .pl.bad { --c: var(--rj-danger, #ff3b30); animation: plPulse 0.55s ease-in-out infinite alternate; }
 @keyframes plPulse { from { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 45%, transparent), inset 0 0 1em color-mix(in srgb, var(--c) 20%, transparent); } to { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--c) 85%, transparent), inset 0 0 2.6em color-mix(in srgb, var(--c) 60%, transparent); } }
 .pl .top { display: flex; align-items: center; justify-content: space-between; font-size: 0.65em; letter-spacing: 0.12em; color: var(--text-dim); line-height: 1; }
@@ -22,3 +23,7 @@ html, body { height: 100%; }
 .pl.go .big { font-size: 2.2em; line-height: 1; color: var(--c); text-shadow: 0 0 0.6em color-mix(in srgb, var(--c) 50%, transparent); }
 .pl.go .sub { font-size: 0.85em; color: var(--text-dim); }
 .pl.go .check { width: 2.2em; height: 2.2em; color: var(--c); }
+
+@media (prefers-reduced-motion: reduce) {
+  .pl.bad { animation: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--c) 85%, transparent), inset 0 0 1.8em color-mix(in srgb, var(--c) 45%, transparent); }
+}

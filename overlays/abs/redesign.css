@@ -1,0 +1,13 @@
+/* 0.18.0 Redesign: accepted local HUD design; Classic native CSS is untouched. */
+html[data-design="redesign"]{--v-hair:rgba(222,229,234,.18);--v-grid:rgba(222,229,234,.12);--v-muted:var(--text-dim,#b1bbc3);--v-deep:rgb(var(--bg-rgb) / min(1,var(--bg-a)));--v-corner:6px;--v-key:#e2b93b;}
+html[data-design="redesign"] :is(.pd,.absw,.bz,.bt,.pl){isolation:isolate;background:none;border-radius:0;text-shadow:none;}
+html[data-design="redesign"] :is(.pd,.absw,.bz,.bt,.pl)::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--v-deep);clip-path:polygon(0 0,calc(100% - var(--v-corner)) 0,100% var(--v-corner),100% 100%,var(--v-corner) 100%,0 calc(100% - var(--v-corner)));pointer-events:none;}
+html[data-design="redesign"] :is(.pd b,.bz .dist b,.bz .spd b,.bt .vals b,.bt .vals .me,.pl .spd b){font-family:"Montserrat",sans-serif;font-variant-numeric:tabular-nums;font-weight:600;}
+/* ABS: conventional icon and native hold/hide unchanged; bright static warning edge, no diffuse halo. */
+html[data-design="redesign"] .absw{padding:7%;box-shadow:inset 0 0 0 1px var(--v-grid);transition:box-shadow 80ms linear;}
+html[data-design="redesign"] .absw.on{box-shadow:inset 0 0 0 2px var(--c);}
+html[data-design="redesign"] .absw.on svg{filter:none;}
+html[data-design="redesign"] .absw.on .txt{text-shadow:none;}
+html[data-design="redesign"] .absw.off.hide{visibility:hidden;}
+html[data-design="redesign"] body.edit .absw.off.hide{visibility:visible;opacity:.5;}
+@media(prefers-reduced-motion:reduce){html[data-design="redesign"] .absw{transition:none!important;}}

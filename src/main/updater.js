@@ -88,7 +88,7 @@ function init(onStateChange, isEnabled) {
     autoUpdater.on('update-downloaded', (info) => set({ status: 'ready', version: info.version, progress: 100 }));
     autoUpdater.on('error', (e) => set({ status: 'error', error: String(e?.message || e), checkedAt: Date.now() }));
   }
-  fetchReleases();
+  if (isEnabled()) fetchReleases();
   // автоматическая проверка: через 20 секунд после запуска и дальше раз в несколько часов
   const auto = () => { if (isEnabled()) check(); };
   setTimeout(auto, 20_000);

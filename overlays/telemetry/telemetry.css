@@ -72,8 +72,15 @@ button { cursor: pointer; }
 .brand img { width: 20px; height: 20px; }
 .laps-head { flex: 1; display: flex; gap: 18px; min-width: 0; overflow: hidden; color: var(--muted); white-space: nowrap; }
 .laps-head .car { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-.laps-head .car b { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.laps-head .car .t { font-family: var(--mono); color: var(--text); }
+.laps-head .car b { color: var(--text); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.laps-head .car:has(.tag) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; min-width: min-content; }
+.laps-head .car .t { font-family: var(--mono); color: var(--text); white-space: nowrap; }
+@media (max-width: 1100px) {
+  .topbar { gap: 10px; }
+  .brand { width: auto; }
+  .laps-head { gap: 10px; }
+  .laps-head .car { gap: 5px; }
+}
 .top-tools { display: flex; gap: 4px; flex: none; }
 .top-btn { height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); display: inline-flex; align-items: center; gap: 7px; font-size: 12px; }
 .top-btn:hover, .top-btn.on { background: var(--raised); color: var(--text); }
@@ -229,6 +236,9 @@ body.ws-dragging, body.ws-dragging * { cursor: grabbing !important; }
 
 .empty { position: absolute; inset: 0; z-index: 8; display: grid; place-content: center; text-align: center; color: var(--muted); gap: 6px; padding: 24px; background: var(--frame); border-radius: 12px; }
 .empty .ico { margin: 0 auto 6px; color: #3a3f46; }
+.geo-note { position: absolute; inset: 0; display: grid; place-content: center; padding: 18px; text-align: center; color: var(--muted); pointer-events: none; }
+.tlm-state { position: absolute; top: 8px; right: 12px; z-index: 15; padding: 8px 12px; max-width: 80%; border-radius: 8px; background: var(--card); border: 1px solid var(--line); }
+.gal:focus-visible, .sess:focus-visible, .lap:focus-visible, .other:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .empty h2 { margin: 0; color: var(--text); font-size: var(--fs-item); font-weight: 600; }
 .empty p { margin: 0; line-height: 1.6; max-width: 460px; }
 .empty b { color: var(--car-b); }
@@ -281,6 +291,7 @@ body.ws-dragging, body.ws-dragging * { cursor: grabbing !important; }
 .transport .grp { display: flex; align-items: center; gap: 2px; flex: none; }
 .transport .speed span { min-width: 40px; text-align: center; font-family: var(--mono); color: var(--accent); }
 .timeline { position: relative; flex: 1; min-width: 80px; height: 14px; cursor: pointer; }
+#timeline[role="slider"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
 .timeline::before { content: ""; position: absolute; left: 0; right: 0; top: 5px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.08); }
 .tl-fill { position: absolute; left: 0; top: 5px; height: 4px; border-radius: 2px; background: var(--car-a); width: 0; }
 .tl-sectors i { position: absolute; top: 2px; width: 2px; height: 10px; margin-left: -1px; background: #4a4f57; border-radius: 1px; }
@@ -382,6 +393,9 @@ body.ws-dragging, body.ws-dragging * { cursor: grabbing !important; }
 .sec td.d.gain { color: var(--thr); }
 .sec td.d.loss { color: var(--brk); }
 .sec-hint { color: var(--muted); font-size: 12px; margin: 10px 0 0; }
+.sec-loss { width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 12px; padding: 8px 10px; margin: 0 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--raised); color: var(--text); text-align: left; cursor: pointer; font-size: 12px; }
+.sec-loss:hover, .sec-loss:focus-visible { border-color: var(--accent); }
+.sec-loss b { display: inline-flex; gap: 6px; align-items: center; font-family: var(--mono); color: var(--brk); white-space: nowrap; }
 
 /* ---------- шаг 1: сессии ---------- */
 .sess-view, .laps-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }

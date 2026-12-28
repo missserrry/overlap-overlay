@@ -2,4 +2,13 @@
 .relative .head { border-bottom: 1px solid var(--border); }
 .relative .foot { border-top: 1px solid var(--border); }
 .relative .rows { padding: 0.15em 0; }
+.relative .gap { width: 4.4em; min-width: min-content; white-space: nowrap; }
+.relative .gap.wide { width: 6.2em; }
+@media (prefers-reduced-motion: reduce) {
+  .relative .row.threat .gap,
+  body.lap-ring .relative .row.threat .gap { animation: none; }
+  html:not([data-design="redesign"]) .relative .row.threat .gap {
+    box-shadow: inset 0 0 0 3px var(--ring-ahead, #ff3b30);
+  }
+}
 .relative .foot .group { min-width: 0; white-space: nowrap; }

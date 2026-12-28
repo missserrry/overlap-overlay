@@ -1,0 +1,30 @@
+/* 0.18.0 Redesign: accepted local HUD design; Classic native CSS is untouched. */
+html[data-design="redesign"]{--v-hair:rgba(222,229,234,.18);--v-grid:rgba(222,229,234,.12);--v-muted:var(--text-dim,#b1bbc3);--v-deep:rgb(var(--bg-rgb) / min(1,var(--bg-a)));--v-corner:6px;--v-key:#e2b93b;}
+html[data-design="redesign"] :is(.pd,.absw,.bz,.bt,.pl){isolation:isolate;background:none;border-radius:0;text-shadow:none;}
+html[data-design="redesign"] :is(.pd,.absw,.bz,.bt,.pl)::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--v-deep);clip-path:polygon(0 0,calc(100% - var(--v-corner)) 0,100% var(--v-corner),100% 100%,var(--v-corner) 100%,0 calc(100% - var(--v-corner)));pointer-events:none;}
+html[data-design="redesign"] :is(.pd b,.bz .dist b,.bz .spd b,.bt .vals b,.bt .vals .me,.pl .spd b){font-family:"Montserrat",sans-serif;font-variant-numeric:tabular-nums;font-weight:600;}
+/* BrakeZone: actual instruction/distance on primary axis, native countdown state retained. */
+html[data-design="redesign"] .bz{width:100vw!important;font-size:clamp(9.7px,3.8vw,21px)!important;padding:clamp(6px,2.4vw,10px);gap:clamp(3px,1.35vw,5px);box-shadow:inset 0 0 0 1px var(--v-hair);}
+html[data-design="redesign"] .bz.near{box-shadow:inset 0 0 0 1.5px var(--c);}
+html[data-design="redesign"] .bz.now,html[data-design="redesign"] .bz.in{box-shadow:inset 0 0 0 2px var(--c);}
+html[data-design="redesign"] .bz .top{font-size:.77em;letter-spacing:.045em;color:var(--v-muted);gap:.5em;white-space:nowrap;}
+html[data-design="redesign"] .bz .dots{gap:.38em;}
+html[data-design="redesign"] .bz .dots i{width:.82em;height:.82em;border-radius:50%;box-shadow:none;}
+html[data-design="redesign"] .bz .dots i.on{box-shadow:none;}
+html[data-design="redesign"] .bz .dist{justify-content:flex-start;padding:.14em 0 .2em;border-bottom:1px solid var(--v-hair);text-shadow:none!important;gap:.24em;}
+html[data-design="redesign"] .bz .dist b{min-width:0;font-size:clamp(28px,12.7vw,68px);letter-spacing:-.05em;text-align:left;white-space:nowrap;}
+html[data-design="redesign"] .bz .dist b.word{font-family:"Montserrat",sans-serif;font-size:clamp(23px,10.5vw,56px);letter-spacing:.01em;text-align:left;white-space:nowrap;font-weight:700;}
+html[data-design="redesign"] .bz .dist small{font-size:1.04em;color:inherit;white-space:nowrap;}
+html[data-design="redesign"] .bz .spd{gap:.25em;text-align:left;grid-template-columns:repeat(3,minmax(0,1fr));}
+html[data-design="redesign"] .bz .spd>div{min-width:0;padding:0 .36em;white-space:nowrap;}
+html[data-design="redesign"] .bz .spd>div+div{border-left:1px solid var(--v-hair);}
+html[data-design="redesign"] .bz .spd small{font-size:.75em;color:var(--v-muted);line-height:1.08;letter-spacing:0;white-space:normal;}
+html[data-design="redesign"] .bz .spd b{font-size:1.70em;letter-spacing:-.04em;}
+html[data-design="redesign"] .bz .spd em{font-size:.76em;white-space:nowrap;margin-left:.14em;color:var(--v-muted);}
+html[data-design="redesign"] .bz .res{border-top:1px solid var(--v-hair);padding-top:.3em;gap:.22em .55em;font-size:.86em;line-height:1.14;}
+html[data-design="redesign"] .bz .res .d{white-space:nowrap;font-variant-numeric:tabular-nums;}
+html[data-design="redesign"] .bz .res b,html[data-design="redesign"] .bz .res .d{color:var(--v-muted);}
+html[data-design="redesign"] .bz.idle .msg{color:var(--text);font-size:1em;line-height:1.34;}
+@keyframes hudRedesignBzPulse{from{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 55%,transparent);}to{box-shadow:inset 0 0 0 2.5px var(--c);}}
+html[data-design="redesign"] .bz.now{animation-name:hudRedesignBzPulse;}
+@media(prefers-reduced-motion:reduce){html[data-design="redesign"] .bz.now{animation:none!important;box-shadow:inset 0 0 0 2px var(--c);}html[data-design="redesign"] .bz .dots i,html[data-design="redesign"] .bz{transition:none!important;}}
